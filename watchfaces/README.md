@@ -15,14 +15,14 @@ These layouts adapt the [native motifs](../firmware/watchfaces/faces.c). Fitness
 Install 64-bit CPython 3.12 from [python.org](https://www.python.org/downloads/windows/) with Tcl/Tk, pip and the Python launcher enabled. Download this branch and extract it. In PowerShell, change to the repository root (the folder containing watchfaces). Run the following once.
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r watchfaces\requirements.txt
+py -3.12 -m venv watchfaces\.venv
+.\watchfaces\.venv\Scripts\python.exe -m pip install -r watchfaces\requirements.txt
 ```
 
 For every launch, from the same folder, run
 
 ```powershell
-.\.venv\Scripts\python.exe -m watchfaces
+.\watchfaces\.venv\Scripts\python.exe -m watchfaces
 ```
 
 No activation script or SDK installation is required. Only dependency installation needs network access. For an offline PC use a matching Windows and Python environment to run `py -3.12 -m pip download -r watchfaces\requirements.txt -d wheels` elsewhere, copy wheels alongside the checkout and add `--no-index --find-links wheels` to the install command. If Tk fails, run `py -3.12 -m tkinter` and repair Tcl/Tk with the Python installer. On Linux use Python 3.12 with Tk, install the same requirements in a virtual environment and run `python -m watchfaces`.
