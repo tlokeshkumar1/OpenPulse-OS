@@ -1,0 +1,15 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+*.db
+*.sqlite
+*.sqlite3
+checkpoints/
+dist/
+build/
+*.egg-info/
+node_modules/
+*_report.json
+*.apk

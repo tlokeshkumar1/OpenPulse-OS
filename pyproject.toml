@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openpulse-ble"
+version = "0.1.0"
+description = "Independent Apricot BLE smartwatch SDK"
+requires-python = ">=3.10"
+dependencies = [
+    "bleak>=0.22"
+]
+
+[tool.setuptools.packages.find]
+include = ["openpulse", "openpulse.*"]
