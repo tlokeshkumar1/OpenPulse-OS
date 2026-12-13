@@ -122,6 +122,7 @@ typedef struct {
 } JLocal;
 typedef struct {
     JPrefs prefs;
+    const uint16_t *photo; /* Optional borrowed 240 x 284 RGB565 image. */
     JHealth health;
     JLocal app;
     JPage page;

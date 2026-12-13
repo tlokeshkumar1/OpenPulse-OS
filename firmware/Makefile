@@ -30,3 +30,15 @@ freestanding: build/core.o build/display.o
 
 build/%.o: src/%.c $(HEADERS) Makefile | build
 	$(CC) $(FLAGS) -Os -ffreestanding -fno-builtin -fstack-usage -c $< -o $@
+
+JARVIS := core/runtime.c services/virtual.c storage/prefs.c apps/apps.c graphics/paint.c watchfaces/faces.c ui/screens.c
+JHEAD := include/jarvis.h include/paint.h include/pulse.h ui/cards.inc Makefile
+JFLAGS := $(FLAGS) $(CPPFLAGS)
+SDL_CFLAGS ?= $(shell pkg-config --cflags sdl2)
+SDL_LIBS ?= $(shell pkg-config --libs sdl2)
+.PHONY: desktop smoke
+desktop: build/jarvis
+build/jarvis: $(JARVIS) $(JHEAD) ../simulator/main.c | build
+	$(CC) $(JFLAGS) -O2 $(SDL_CFLAGS) $(JARVIS) ../simulator/main.c $(SDL_LIBS) -o $@
+smoke: desktop
+	SDL_VIDEODRIVER=dummy ./build/jarvis --smoke
