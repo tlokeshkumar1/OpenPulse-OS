@@ -70,7 +70,7 @@ void j_notify(Jarvis *s, JNotice id) {
     s->inbox[0] = id;
     s->dirty = true;
     if (!s->prefs.dnd) {
-        if (s->prefs.haptic)
+        if (s->battery && s->prefs.haptic)
             s->vibrations++;
         if (s->battery && !s->locked) {
             s->awake = true;
@@ -88,6 +88,8 @@ static void battery(Jarvis *s, unsigned value) {
     if (!value) {
         s->awake = false;
         s->linked = false;
+        s->reply_until = 0;
+        s->confirm_until = 0;
         s->calling = false;
     }
 }
@@ -101,6 +103,9 @@ static void event(Jarvis *s, JEvent e) {
         return;
     if (e.kind == J_LINK) {
         s->linked = !s->linked;
+        s->reply_until = 0;
+        if (s->page >= J_AI)
+            s->choice = 0;
         s->confirm_until = 0;
         if (!s->linked)
             s->calling = false;
@@ -114,6 +119,8 @@ static void event(Jarvis *s, JEvent e) {
         }
         if (e.kind == J_INCOMING)
             s->calling = true;
+        if (e.kind == J_MESSAGE)
+            s->reply_until = s->now + 60000;
         j_notify(s, e.kind == J_MESSAGE ? N_MESSAGE : N_CALL);
         return;
     }
@@ -241,7 +248,8 @@ void j_run(Jarvis *s, uint32_t tick) {
     if (s->awake) {
         bool animate = s->prefs.animation && !j_low(s) &&
                        (s->page == J_HOME || s->page == J_BREATHE || s->page == J_STOPWATCH);
-        if (s->now - s->last_frame >= (animate ? 1000u / J_ANIMATION_FPS : 1000u))
+        if (s->now - s->last_frame >=
+            (animate ? (1000u + J_ANIMATION_FPS - 1) / J_ANIMATION_FPS : 1000u))
             s->dirty = true;
     }
 }

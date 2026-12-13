@@ -109,7 +109,10 @@ static void phone(Jarvis *s, JPermission p, unsigned row) {
         j_request(s, p);
 }
 void j_tap(Jarvis *s, int x, int y) {
+    if (x < 0 || x >= OP_WIDTH || y < 0 || y >= OP_HEIGHT || !s->awake || s->locked)
+        return;
     JPrefs *p = &s->prefs;
+    JPrefs previous = *p;
     if (s->page == J_HOME) {
         j_open(s, J_LAUNCHER);
         return;
@@ -243,12 +246,24 @@ void j_tap(Jarvis *s, int x, int y) {
         }
         break;
     case J_NOTES:
+        if (i == 2) {
+            if (x < 80)
+                s->choice = (s->choice + 26) % 27;
+            else if (x >= 160)
+                s->choice = (s->choice + 1) % 27;
+            else
+                j_key(s, s->choice == 26 ? ' ' : 'A' + (int)s->choice);
+        }
         if (i == 3)
             j_key(s, 8);
         if (i == 4)
             memset(p->note, 0, sizeof p->note);
         break;
     case J_AI:
+        if (i == 1) {
+            s->app.value = (s->app.value + 1) % 3;
+            s->choice = 0;
+        }
         phone(s, P_AI, i);
         break;
     case J_REPLY:
@@ -332,7 +347,8 @@ void j_tap(Jarvis *s, int x, int y) {
     default:
         break;
     }
-    s->save = true;
+    if (memcmp(&previous, p, sizeof previous))
+        s->save = true;
 }
 static const char *on(unsigned value) { return value ? "ON" : "OFF"; }
 #define FORMAT(...)                                                                            \
@@ -442,7 +458,9 @@ const char *j_option(const Jarvis *s, unsigned i, char buffer[32]) {
             FORMAT("%.10s", p->note);
         if (i == 1)
             FORMAT("%.10s", strlen(p->note) > 10 ? p->note + 10 : "");
-        ROWS("", "", "TYPE ON KEYBOARD", "BACKSPACE", "CLEAR NOTE");
+        if (i == 2)
+            FORMAT("<    %c    >", s->choice == 26 ? ' ' : 'A' + (int)s->choice);
+        ROWS("", "", "", "BACKSPACE", "CLEAR NOTE");
     case J_TIMER:
         if (i == 0)
             FORMAT("%u SEC", s->timer ? (unsigned)((s->timer - s->now + 999) / 1000) : 0);
@@ -476,9 +494,13 @@ const char *j_option(const Jarvis *s, unsigned i, char buffer[32]) {
     if (i == 4)
         return "PERMISSION";
     switch (s->page) {
-    case J_AI:
-        ROWS("PHONE ASSISTANT", "STATUS QUERY", s->choice ? "SIM - ALL CLEAR" : NULL,
+    case J_AI: {
+        static const char *const prompts[] = {"STATUS QUERY >", "WEATHER >", "NEXT EVENT >"};
+        static const char *const answers[] = {"SIM - ALL CLEAR", "SIM - SUNNY",
+                                              "SIM - MEETING"};
+        ROWS("PHONE ASSISTANT", prompts[s->app.value], s->choice ? answers[s->app.value] : NULL,
              "ASK JARVIS");
+    }
     case J_CALENDAR:
         ROWS("TODAY", s->choice ? "TEAM MEETING" : "SYNC TO VIEW",
              s->reminder ? "CANCEL REMINDER" : "REMIND IN 1 MIN", "SYNC CALENDAR");
@@ -486,20 +508,27 @@ const char *j_option(const Jarvis *s, unsigned i, char buffer[32]) {
         if (i < 3)
             FORMAT("%s %s", i == s->choice ? ">" : " ", replies[i]);
         return "SEND DEMO";
-    case J_NAV:
-        ROWS("PHONE GPS", s->choice ? "TURN RIGHT" : "ROUTE PREVIEW",
-             s->choice ? "120 M" : NULL, "GET DIRECTIONS");
+    case J_NAV: {
+        static const char *const turns[] = {"ROUTE PREVIEW", "TURN RIGHT", "TURN LEFT",
+                                            "ARRIVED"};
+        static const char *const distances[] = {NULL, "120 M", "45 M", "0 M"};
+        ROWS("PHONE GPS", turns[s->choice], distances[s->choice], "GET DIRECTIONS");
+    }
     case J_PC:
-        ROWS("PC MEDIA", NULL, NULL, "PLAY / PAUSE");
+        ROWS("PC MEDIA", s->playing ? "PLAYING" : "PAUSED", NULL, "PLAY / PAUSE");
     case J_HOMEKIT:
-        ROWS("DESK LAMP", s->choice ? "ON" : "OFF", NULL, "TOGGLE LIGHT");
+        ROWS("DESK LAMP", s->lamp ? "ON" : "OFF", NULL, "TOGGLE LIGHT");
     case J_SOS:
         ROWS("DEMO ONLY", "NO REAL CALL", NULL, s->confirm_until ? "CONFIRM DEMO" : "SOS DEMO");
     case J_MEDIA:
+        if (i == 1)
+            FORMAT("TRACK %u", s->track + 1);
         ROWS("PHONE MUSIC", NULL, NULL, "NEXT TRACK");
     case J_WEATHER:
         ROWS("FORECAST", s->choice ? "SUN 24 C" : NULL, NULL, "REFRESH");
     case J_CAMERA:
+        if (i == 1)
+            FORMAT("SHOTS %u", s->shots);
         ROWS("PHONE CAMERA", NULL, NULL, "TAKE DEMO SHOT");
     case J_FIND:
         ROWS("FIND PHONE", NULL, NULL, "RING PHONE");

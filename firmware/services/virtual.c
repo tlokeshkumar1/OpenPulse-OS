@@ -43,6 +43,11 @@ bool j_request(Jarvis *s, JPermission p) {
         j_toast(s, "PHONE OFFLINE");
         return false;
     }
+    if (p == P_REPLY && (s->now >= s->reply_until || s->choice >= 3)) {
+        s->denied++;
+        j_toast(s, "NO REPLY ACTION");
+        return false;
+    }
     if (p == P_CALL && !s->calling) {
         j_toast(s, "NO ACTIVE CALL");
         return false;
@@ -56,10 +61,23 @@ bool j_request(Jarvis *s, JPermission p) {
     s->requests++;
     if (p == P_CALL)
         s->calling = false;
+    if (p == P_REPLY) {
+        s->last_reply = s->choice + 1;
+        s->reply_until = 0;
+    }
     if (p == P_HOME)
-        s->choice ^= 1;
-    if (p == P_LOCATION || p == P_WEATHER || p == P_CALENDAR || p == P_AI || p == P_STEPS)
+        s->lamp = !s->lamp;
+    if (p == P_PC)
+        s->playing = !s->playing;
+    if (p == P_CAMERA)
+        s->shots++;
+    if (p == P_MEDIA)
+        s->track = (s->track + 1) % 5;
+    if (p == P_LOCATION)
+        s->choice = s->choice % 3 + 1;
+    if (p == P_WEATHER || p == P_CALENDAR || p == P_AI || p == P_STEPS)
         s->choice = 1;
-    j_toast(s, results[p]);
+    if (p != P_LOCATION && p != P_AI)
+        j_toast(s, results[p]);
     return true;
 }

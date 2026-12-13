@@ -137,6 +137,10 @@ typedef struct {
         drain_ms;
     uint32_t previous;
     unsigned year, month, day, battery, used, launcher, permission, choice, wallet;
+    /* One synthetic phone session, never persisted. */
+    uint64_t reply_until;
+    unsigned last_reply, track, shots;
+    bool lamp, playing;
     bool awake, locked, dirty, save, linked, watch_running, work_running, calling;
     const char *toast;
 } Jarvis;
