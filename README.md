@@ -2,7 +2,25 @@
 
 A portable C11 watch runtime and native SDL2 simulator for research toward the Noise ColorFit Pulse 2 Max. The physical board, stock recovery path and deployment format remain unverified. **This repository builds host software only. No smartwatch installation has been attempted.**
 
-![Eight JARVIS Edition watch faces and native screens](docs/jarvis.png)
+## JARVIS Edition gallery
+
+These **48 previews** cover all 38 simulator pages, including eight Home watch faces and four launcher grids. The assistant, health readings, payments and SOS actions are simulated. See the [simulator guide](docs/JARVIS.md) for controls and limitations.
+
+### Watch faces and launcher
+
+![JARVIS, Ultra, Classic, Minimal, Rings, Matrix, Retro and Photo faces above all four launcher grids](docs/jarvis-0.png)
+
+### Controls, assistant and everyday apps
+
+![Controls, Notices, Widgets, Health, Locked, JARVIS assistant, Faces, Settings, Reply, Calc, Notes and Agenda](docs/jarvis-1.png)
+
+### Tools and system settings
+
+![Tap Game, Wallet, Route, PC, Lights, Dev, Install, Rules, Battery, SOS, Privacy and Themes](docs/jarvis-2.png)
+
+### Face design, time, fitness and phone controls
+
+![Design, Stopwatch, Timer, Alarm, Breathe, Workout, Music, Weather, Camera, Find, Call and Step Tile](docs/jarvis-3.png)
 
 ## Launch the simulator
 
