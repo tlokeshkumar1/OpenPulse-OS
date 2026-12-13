@@ -58,7 +58,7 @@ bool j_request(Jarvis *s, JPermission p) {
         s->calling = false;
     if (p == P_HOME)
         s->choice ^= 1;
-    if (p == P_NAV || p == P_WEATHER || p == P_CALENDAR || p == P_AI || p == P_STEPS)
+    if (p == P_LOCATION || p == P_WEATHER || p == P_CALENDAR || p == P_AI || p == P_STEPS)
         s->choice = 1;
     j_toast(s, results[p]);
     return true;

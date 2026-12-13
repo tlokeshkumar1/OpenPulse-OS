@@ -157,6 +157,7 @@ void j_open(Jarvis *, JPage);
 void j_notify(Jarvis *, JNotice);
 void j_toast(Jarvis *, const char *);
 void j_tap(Jarvis *, int x, int y);
+bool j_install(Jarvis *, unsigned bytes, unsigned slots, JPermission cap);
 void j_key(Jarvis *, int key);
 void j_sample(Jarvis *);
 bool j_request(Jarvis *, JPermission);
