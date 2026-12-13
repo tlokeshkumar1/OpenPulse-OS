@@ -172,7 +172,8 @@ static void actions(void) {
         tap(1);
         assert(s.prefs.grant[i]);
         assert(!j_request(&s, p));
-        j_open(&s, pages[i]);
+        tap(4);
+        assert(s.page == pages[i]);
         if (p == P_REPLY)
             tap(2);
         if (p == P_SOS) {

@@ -3,6 +3,11 @@
   "sdk_synthetic_passed": 193,
   "research_passed": 7,
   "c_optimized": "passed",
+  "jarvis_optimized": "passed",
+  "jarvis_asan_ubsan": "passed",
+  "sdl_dummy_frames": 45,
+  "sdl_synthetic_photo": "passed",
+  "sdl_settings_recovery": "passed",
   "c_asan_ubsan": "passed",
   "frame_sha256": {
     "clock": "20ed9c489fe3da7bfad9efff1792a93ed4d28284afdea529962156611f2bfbfc",

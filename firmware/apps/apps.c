@@ -220,7 +220,7 @@ void j_tap(Jarvis *s, int x, int y) {
         if (i == 3)
             memset(p->grant, 0, sizeof p->grant);
         if (i == 4)
-            j_open(s, J_LAUNCHER);
+            j_open(s, s->return_page);
         break;
     case J_THEMES_PAGE:
         if (i < 4)
@@ -425,7 +425,7 @@ const char *j_option(const Jarvis *s, unsigned i, char buffer[32]) {
             FORMAT("ACCESS  %s", on(p->grant[s->permission]));
         if (i == 0)
             FORMAT("< %s", j_permissions[s->permission]);
-        ROWS("", "", "NEXT  >", "REVOKE ALL", "APPS");
+        ROWS("", "", "NEXT  >", "REVOKE ALL", "RETURN");
     case J_RULES:
         if (i < 3)
             FORMAT("%s %s", i == p->automation ? ">" : " ", rules[i]);

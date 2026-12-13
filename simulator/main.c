@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /* SDL is confined to this host adapter. No physical device or network handles. */
 #include "jarvis.h"
 #include <SDL.h>
@@ -5,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 typedef struct {
     SDL_Window *window;
@@ -120,15 +122,22 @@ static bool load(const char *path, JPrefs *p) {
 }
 static bool save(const char *path, const JPrefs *p) {
     char tmp[1024];
-    int n = snprintf(tmp, sizeof tmp, "%s.new", path);
+    int n = snprintf(tmp, sizeof tmp, "%s.XXXXXX", path);
     if (n < 0 || n >= (int)sizeof tmp)
         return false;
-    FILE *f = fopen(tmp, "wbx");
-    if (!f)
+    int fd = mkstemp(tmp);
+    if (fd < 0)
         return false;
+    FILE *f = fdopen(fd, "wb");
+    if (!f) {
+        close(fd);
+        remove(tmp);
+        return false;
+    }
     uint8_t bytes[J_RECORD];
     j_encode(p, bytes);
-    bool ok = fwrite(bytes, 1, sizeof bytes, f) == sizeof bytes;
+    bool ok =
+        fwrite(bytes, 1, sizeof bytes, f) == sizeof bytes && fflush(f) == 0 && fsync(fd) == 0;
     if (fclose(f) != 0)
         ok = false;
     if (!ok || rename(tmp, path) != 0) {
@@ -158,15 +167,48 @@ static bool snapshot(Desktop *d, const char *dir, unsigned index) {
         return false;
     FILE *file = fopen(path, "wbx");
     SDL_RWops *io = file ? SDL_RWFromFP(file, SDL_TRUE) : NULL;
+    if (file && !io)
+        fclose(file);
     bool ok = io && SDL_SaveBMP_RW(img, io, 1) == 0;
     SDL_FreeSurface(img);
     return ok;
 }
+static bool settings_smoke(const JPrefs *defaults) {
+    char dir[] = "/tmp/op-settings-XXXXXX";
+    if (!mkdtemp(dir))
+        return false;
+    char path[128], orphan[128];
+    snprintf(path, sizeof path, "%s/prefs", dir);
+    snprintf(orphan, sizeof orphan, "%s/prefs.interrupted", dir);
+    JPrefs next = *defaults, loaded = *defaults;
+    next.face = 7;
+    bool ok = save(path, defaults);
+    FILE *f = fopen(orphan, "wbx");
+    if (f) {
+        fputs("partial", f);
+        fclose(f);
+    } else
+        ok = false;
+    ok = ok && load(path, &loaded) && loaded.face == defaults->face && save(path, &next) &&
+         load(path, &loaded) && loaded.face == 7;
+    if (truncate(path, 5) != 0 || load(path, &loaded) || loaded.face != 7)
+        ok = false;
+    remove(orphan);
+    remove(path);
+    rmdir(dir);
+    return ok;
+}
 static bool smoke(Desktop *d, Jarvis *s, OpDisplay *display, const char *dir) {
+    if (!settings_smoke(&s->prefs))
+        return false;
+    s->prefs.installed = 1;
     for (unsigned i = 0; i < J_FACES + J_COUNT - 1; i++) {
         s->prefs.face = (uint8_t)(i % J_FACES);
         s->locked = false;
-        j_open(s, i < J_FACES ? J_HOME : (JPage)(i - J_FACES + 1));
+        JPage expected = i < J_FACES ? J_HOME : (JPage)(i - J_FACES + 1);
+        j_open(s, expected);
+        if (s->page != expected)
+            return false;
         j_run(s, s->previous + 125);
         if (!j_draw(s, display) || s->dirty || !present(d, s) || (dir && !snapshot(d, dir, i)))
             return false;

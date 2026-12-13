@@ -34,8 +34,8 @@ build/%.o: src/%.c $(HEADERS) Makefile | build
 JARVIS := core/runtime.c services/virtual.c storage/prefs.c apps/apps.c graphics/paint.c watchfaces/faces.c ui/screens.c
 JHEAD := include/jarvis.h include/paint.h include/pulse.h ui/cards.inc Makefile
 JFLAGS := $(FLAGS) $(CPPFLAGS)
-SDL_CFLAGS ?= $(shell pkg-config --cflags sdl2)
-SDL_LIBS ?= $(shell pkg-config --libs sdl2)
+SDL_CFLAGS ?= $(shell sdl2-config --cflags)
+SDL_LIBS ?= $(shell sdl2-config --libs)
 .PHONY: desktop smoke
 desktop: build/jarvis
 build/jarvis: $(JARVIS) $(JHEAD) ../simulator/main.c | build

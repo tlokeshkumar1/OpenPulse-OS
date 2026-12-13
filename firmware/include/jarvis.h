@@ -125,7 +125,7 @@ typedef struct {
     const uint16_t *photo; /* Optional borrowed 240 x 284 RGB565 image. */
     JHealth health;
     JLocal app;
-    JPage page;
+    JPage page, return_page;
     JEvent queue[J_QUEUE];
     unsigned head, queued, dropped, starts, stops, requests, denied, vibrations, frames,
         failures;

@@ -47,6 +47,7 @@ void j_open(Jarvis *s, JPage page) {
         s->stops++;
     if (page >= J_AI)
         s->starts++;
+    s->return_page = page == J_PRIVACY && s->page >= J_AI ? s->page : J_LAUNCHER;
     s->page = page;
     s->choice = 0;
     s->confirm_until = 0;
