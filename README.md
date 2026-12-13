@@ -1,19 +1,32 @@
-# OpenPulse OS
+# OpenPulse OS — JARVIS Edition
 
-OpenPulse OS aims to run custom embedded software on the **Noise ColorFit Pulse 2 Max**. This tree currently supports host simulation and evidence collection. No chipset, board support package, bootable image, stock backup or recovery path has been verified.
+A portable C11 watch runtime and native SDL2 simulator for research toward the Noise ColorFit Pulse 2 Max. The physical board, stock recovery path and deployment format remain unverified. **This repository builds host software only. No smartwatch installation has been attempted.**
 
-![Host-rendered clock and stopwatch](research/host-preview.png)
+![Eight JARVIS Edition watch faces and native screens](docs/jarvis.png)
 
-These two 240 × 284 frames come from portable C with synthetic time and input. The display dimensions come from [Noise’s product specification](https://www.gonoise.com/products/noise-colorfit-pulse-2-max-smartwatch). RGB565 is a simulator convention.
+## Launch the simulator
 
+On a Linux desktop with GCC, GNU Make and SDL2 development files installed, run these commands from the repository root.
+
+```sh
+make -C firmware desktop
+./firmware/build/jarvis
+```
+
+Tap the clock to browse apps. Drag down for controls, up for notifications, left for widgets or right for health. Press B to toggle a simulated phone link, then N for a synthetic notification. Escape returns home. For headless verification use `make -C firmware smoke`.
+
+- [Simulator guide and 20-feature status matrix](docs/JARVIS.md)
+- [Original feature parity](docs/PARITY.md)
+- [Architecture, platform interfaces, resource budgets and phone service contracts](docs/ARCHITECTURE.md)
+- [Hardware evidence and compatibility tracker](docs/HARDWARE.md)
 - [Firmware investigation and implementation roadmap](research/ROADMAP.md)
 - [Evidence register](research/evidence.json) and [evidence intake form](research/INTAKE.md)
-- [Portable core, display contract and host builds](firmware/README.md)
+- [Original clock and stopwatch milestone](firmware/README.md)
 - [Last host verification](research/host-results.json)
 
 ## Run the offline checks
 
-Use Linux with Python 3.12, venv, GCC, GNU Make, binutils, AddressSanitizer and UndefinedBehaviorSanitizer. Run from the repository root. Installation needs a package index. Tests run without network access or Bluetooth.
+Use Linux with Python 3.12, venv, GCC, GNU Make, binutils, SDL2 development headers and sdl2-config, AddressSanitizer and UndefinedBehaviorSanitizer. Run from the repository root. Installation needs a package index. Tests run without network access or Bluetooth.
 
 ```sh
 python3 -m venv .venv
@@ -23,7 +36,7 @@ python research/review.py
 python research/check.py
 ```
 
-The check runner regenerates missing synthetic SDK fixtures, checks evidence consistency, runs the original SDK suite and research tests, builds and exercises the C simulation twice, inspects freestanding host objects and compares both rendered frames with SHA-256 references. It emits a JSON summary on success. Keep private artifacts outside the checkout. No command in this workflow connects to a watch.
+The check runner regenerates missing synthetic SDK fixtures, checks evidence consistency, runs the original SDK suite and research tests, builds and exercises the C simulation twice, inspects freestanding host objects and compares the original two rendered frames with SHA-256 references and runs the JARVIS and SDL tests. It emits a JSON summary on success. Keep private artifacts outside the checkout. No command in this workflow connects to a watch.
 
 ## Supporting SDK v0.1.0
 
