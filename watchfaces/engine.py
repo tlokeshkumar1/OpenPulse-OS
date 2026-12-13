@@ -16,15 +16,21 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 SIZE = (240, 284)
 FORMAT = "openpulse.face/1"
 FONTS = ("Sans-Bold", "SansMono", "Serif")
-FIELDS = dict(time="%H:%M", hour="%H", minute="%M", seconds="%S", date="%d / %m")
-VALUES = dict(
-    battery="86%",
-    steps="6,097",
-    pulse="76",
-    oxygen="98%",
-    distance="4.2 KM",
-    calories="328",
-)
+FIELDS = {
+    "time": "%H:%M",
+    "hour": "%H",
+    "minute": "%M",
+    "seconds": "%S",
+    "date": "%d / %m",
+}
+VALUES = {
+    "battery": "86%",
+    "steps": "6,097",
+    "pulse": "76",
+    "oxygen": "98%",
+    "distance": "4.2 KM",
+    "calories": "328",
+}
 KINDS = (*FIELDS, *VALUES, "analog", "label")
 DEMO = datetime(2026, 12, 13, 10, 9, 36)
 
@@ -64,11 +70,11 @@ def parse(data):
 
 
 def digest(data):
-    return dict(
-        bytes=len(data),
-        md5=hashlib.md5(data, usedforsecurity=False).hexdigest(),
-        sha256=hashlib.sha256(data).hexdigest(),
-    )
+    return {
+        "bytes": len(data),
+        "md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 @lru_cache(maxsize=128)
@@ -85,6 +91,8 @@ def font_bytes(name):
 
 
 def png(image):
+    image = image.copy()
+    image.info.clear()
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()
@@ -122,7 +130,15 @@ def background(encoded):
 
 
 def layer(kind, x, y, size, color="#FFFFFF", face="Sans-Bold", label=""):
-    return dict(kind=kind, x=x, y=y, size=size, color=color, font=face, label=label)
+    return {
+        "kind": kind,
+        "x": x,
+        "y": y,
+        "size": size,
+        "color": color,
+        "font": face,
+        "label": label,
+    }
 
 
 def content(c, when):

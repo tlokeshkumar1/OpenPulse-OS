@@ -3,8 +3,10 @@
 import math
 from pathlib import Path
 from random import Random
+
 from PIL import Image, ImageDraw
-from .engine import SIZE, FORMAT, encode, font, layer, render
+
+from .engine import FORMAT, SIZE, encode, font, layer, render
 
 NAMES = ("JARVIS", "Ultra", "Classic", "Minimal", "Fitness", "Matrix", "Retro", "Photo")
 white = "#F2F6FF"
@@ -44,7 +46,7 @@ def design(name):
         for i in range(120):
             a = math.pi * i / 60
 
-            def pt(r):
+            def pt(r, a=a):
                 return (120 + math.sin(a) * r, 142 + math.cos(a) * r)
 
             d.line(
@@ -162,7 +164,7 @@ def design(name):
         put("time", 120, 55, 56)
         put("date", 120, 99, 15, white, mono)
         text("E V E N I N G", 120, 259, 11)
-    return dict(format=FORMAT, name=name, background=encode(im), layers=layers)
+    return {"format": FORMAT, "name": name, "background": encode(im), "layers": layers}
 
 
 if __name__ == "__main__":

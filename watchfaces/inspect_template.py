@@ -3,7 +3,8 @@
 import json
 import math
 from typing import Protocol
-from .engine import read, parse, check, digest
+
+from .engine import check, digest, parse, read
 
 
 class TemplateAdapter(Protocol):
@@ -45,7 +46,7 @@ class Structure:
                 check(len(item) <= 4096, "String too long")
             elif type(item) is float:
                 check(math.isfinite(item), "Invalid number")
-        return dict(nodes=nodes, depth=depth, field_counts=fields)
+        return {"nodes": nodes, "depth": depth, "field_counts": fields}
 
 
 def inspect(path, adapter: TemplateAdapter | None = None):
