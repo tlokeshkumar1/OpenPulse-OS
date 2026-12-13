@@ -13,3 +13,16 @@ build/
 node_modules/
 *_report.json
 *.apk
+
+# Generated synthetic fixtures and private research material
+/tests/fixtures/
+/private/
+*.bin
+*.hex
+*.elf
+*.ota
+*.dfu
+*.zip
+*.img
+*.uf2
+*.map
