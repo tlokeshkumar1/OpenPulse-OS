@@ -21,3 +21,12 @@ test: build/test
 	./build/test
 sanitize: build/sanitize
 	./build/sanitize
+
+# Object inspection only. No startup files, linker script, device transport or image.
+.PHONY: freestanding
+freestanding: build/core.o build/display.o
+	size $^
+	nm -u $^
+
+build/%.o: src/%.c $(HEADERS) Makefile | build
+	$(CC) $(FLAGS) -Os -ffreestanding -fno-builtin -fstack-usage -c $< -o $@

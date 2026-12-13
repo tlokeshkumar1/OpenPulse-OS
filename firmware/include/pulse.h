@@ -5,6 +5,7 @@
 
 /* Logical canvas, not a claim about the panel's native bus or pixel format. */
 enum { OP_WIDTH = 240, OP_HEIGHT = 284 };
+#define OP_TIMER_MAX 5999999u /* 99:59.999, then hold until reset */
 typedef enum { OP_CLOCK, OP_TIMER } OpPage;
 typedef enum { OP_TICK, OP_NEXT, OP_SELECT, OP_RESET, OP_SLEEP } OpEvent;
 
