@@ -42,3 +42,13 @@ build/jarvis: $(JARVIS) $(JHEAD) ../simulator/main.c | build
 	$(CC) $(JFLAGS) -O2 $(SDL_CFLAGS) $(JARVIS) ../simulator/main.c $(SDL_LIBS) -o $@
 smoke: desktop
 	SDL_VIDEODRIVER=dummy ./build/jarvis --smoke
+
+.PHONY: jarvis-test jarvis-sanitize
+build/jarvis-test: $(JARVIS) $(JHEAD) tests/jarvis.c | build
+	$(CC) $(JFLAGS) -O2 $(JARVIS) tests/jarvis.c -o $@
+build/jarvis-sanitize: $(JARVIS) $(JHEAD) tests/jarvis.c | build
+	$(CC) $(JFLAGS) -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie $(JARVIS) tests/jarvis.c -o $@
+jarvis-test: build/jarvis-test
+	./build/jarvis-test
+jarvis-sanitize: build/jarvis-sanitize
+	./build/jarvis-sanitize
