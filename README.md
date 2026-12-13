@@ -22,6 +22,12 @@ These **48 previews** cover all 38 simulator pages, including eight Home watch f
 
 ![Design, Stopwatch, Timer, Alarm, Breathe, Workout, Music, Weather, Camera, Find, Call and Step Tile](docs/jarvis-3.png)
 
+## Face Studio previews
+
+These eight 240 × 284 designs use synthetic data from the offline editor. Compatibility with the physical watch is unverified.
+
+![Top row showing JARVIS, Ultra, Classic and Minimal. Bottom row showing Fitness, Matrix, Retro and Photo.](watchfaces/samples/gallery.png)
+
 ## Launch the simulator
 
 On a Linux desktop with GCC, GNU Make and SDL2 development files installed, run these commands from the repository root.
