@@ -31,8 +31,35 @@ class OpenPulseClient:
         )
 
         self._lock = asyncio.Lock()
-        self._identifiers = ()
+        self._identifiers_tuple = ()
+        self._identifier_set = frozenset()
+        self._latest_by_type = {}
+        self._identifiers_loaded = False
         self._identifier_generation = None
+
+    @property
+    def _identifiers(self):
+        return self._identifiers_tuple
+
+    @_identifiers.setter
+    def _identifiers(self, value):
+        identifiers = tuple(value)
+        self._identifiers_tuple = identifiers
+        self._identifier_set = frozenset(identifiers)
+
+        latest_by_type = {}
+        for item in identifiers:
+            current = latest_by_type.get(
+                item.fitness_type
+            )
+            if (
+                current is None
+                or item.timestamp > current.timestamp
+            ):
+                latest_by_type[item.fitness_type] = item
+
+        self._latest_by_type = latest_by_type
+        self._identifiers_loaded = bool(identifiers)
 
     def _current_generation(self):
         return getattr(
@@ -43,6 +70,7 @@ class OpenPulseClient:
 
     def _invalidate_identifiers(self):
         self._identifiers = ()
+        self._identifiers_loaded = False
         self._identifier_generation = None
 
     @property
@@ -145,6 +173,8 @@ class OpenPulseClient:
             unique_identifiers(records)
         )
 
+        self._identifiers_loaded = True
+
         self._identifier_generation = (
             self._current_generation()
         )
@@ -175,7 +205,7 @@ class OpenPulseClient:
                 "Fitness identifiers belong to an expired session"
             )
 
-        if identifier not in self._identifiers:
+        if identifier not in self._identifier_set:
 
             raise IdentifierMismatchError(
                 "Identifier was not discovered "
@@ -193,59 +223,80 @@ class OpenPulseClient:
 
             return await self._read_record(identifier)
 
-    async def _latest_record(self, fitness_type):
+    async def _latest_record(
+        self, fitness_type, *, refresh: bool = False
+    ):
 
         async with self._lock:
 
-            records = await self._refresh_identifiers()
+            if (
+                refresh
+                or not self.connected
+                or not self._identifiers_loaded
+                or self._identifier_generation
+                != self._current_generation()
+            ):
+                await self._refresh_identifiers()
 
-            matches = [
-                item for item in records
-                if item.fitness_type == fitness_type
-            ]
-
-            if not matches:
-                return None
-
-            latest = max(
-                matches,
-                key=lambda item: item.timestamp
+            latest = self._latest_by_type.get(
+                fitness_type
             )
+
+            if latest is None:
+                return None
 
             return await self._read_record(latest)
 
-    async def get_daily_activity(self):
+    async def get_daily_activity(
+        self, *, refresh: bool = False
+    ):
 
         return await self._latest_record(
-            FitnessType.DAILY_ACTIVITY
+            FitnessType.DAILY_ACTIVITY,
+            refresh=refresh
         )
 
-    async def get_heart_rate(self):
+    async def get_heart_rate(
+        self, *, refresh: bool = False
+    ):
 
         return await self._latest_record(
-            FitnessType.CONTINUOUS_HEART_RATE
+            FitnessType.CONTINUOUS_HEART_RATE,
+            refresh=refresh
         )
 
-    async def get_blood_oxygen(self):
+    async def get_blood_oxygen(
+        self, *, refresh: bool = False
+    ):
 
         return await self._latest_record(
-            FitnessType.OFFLINE_BLOOD_OXYGEN
+            FitnessType.OFFLINE_BLOOD_OXYGEN,
+            refresh=refresh
         )
 
-    async def get_stress(self):
+    async def get_stress(
+        self, *, refresh: bool = False
+    ):
 
         return await self._latest_record(
-            FitnessType.OFFLINE_STRESS
+            FitnessType.OFFLINE_STRESS,
+            refresh=refresh
         )
 
-    async def get_effective_standing(self):
+    async def get_effective_standing(
+        self, *, refresh: bool = False
+    ):
 
         return await self._latest_record(
-            FitnessType.EFFECTIVE_STANDING
+            FitnessType.EFFECTIVE_STANDING,
+            refresh=refresh
         )
 
-    async def get_activity_duration(self):
+    async def get_activity_duration(
+        self, *, refresh: bool = False
+    ):
 
         return await self._latest_record(
-            FitnessType.ACTIVITY_DURATION
+            FitnessType.ACTIVITY_DURATION,
+            refresh=refresh
         )
