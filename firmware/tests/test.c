@@ -112,6 +112,100 @@ static void retry(void) {
     assert(op_present(&s, &display) && !s.dirty && p.rows == 284);
 }
 
+static void wake_hint(void) {
+    OpState s;
+    Probe p = {0};
+    OpDisplay display = {&p, row, power};
+    assert(op_init(&s, 0, 36582));
+    assert(s.wake_hint_ms == 0u);
+    assert(op_present(&s, &display) && !s.dirty);
+    uint32_t normal_clock = p.hash;
+
+    /* Sleep, then wake with OP_NEXT: wake-only, sets wake_hint_ms, changes rendered frame. */
+    op_step(&s, OP_SLEEP, 100);
+    assert(!s.awake && s.wake_hint_ms == 0u);
+    assert(op_present(&s, &display) && !p.powered);
+    op_step(&s, OP_NEXT, 200);
+    assert(s.awake && s.page == OP_CLOCK && s.wake_hint_ms == OP_WAKE_HINT_MS && s.dirty);
+    assert(op_present(&s, &display) && p.powered && !s.dirty);
+    uint32_t wake_clock = p.hash;
+    assert(wake_clock != normal_clock);
+
+    /* Partial tick within the wake window decrements without dirtying the display. */
+    op_step(&s, OP_TICK, 700);
+    assert(s.wake_hint_ms == OP_WAKE_HINT_MS - 500u && !s.dirty);
+
+    /* Expiration transitions wake_hint_ms to zero and marks dirty to repaint normal hints. */
+    op_step(&s, OP_TICK, 2200);
+    assert(s.wake_hint_ms == 0u && s.dirty);
+    assert(op_present(&s, &display) && !s.dirty);
+
+    /* Immediate dismissal on awake input (OP_NEXT switches page and clears wake hint). */
+    op_step(&s, OP_SLEEP, 2300);
+    op_step(&s, OP_SELECT, 2400);
+    assert(s.awake && s.page == OP_CLOCK && s.wake_hint_ms == OP_WAKE_HINT_MS);
+    op_step(&s, OP_NEXT, 2500);
+    assert(s.page == OP_TIMER && s.wake_hint_ms == 0u && s.dirty);
+    assert(op_present(&s, &display) && !s.dirty);
+
+    /* Paused stopwatch: wake via OP_RESET does not reset timer; expiration repaints hints. */
+    op_step(&s, OP_SELECT, 2600);
+    op_step(&s, OP_SELECT, 3600);
+    assert(!s.running && s.timer_ms == 1000u);
+    assert(op_present(&s, &display) && !s.dirty);
+    uint32_t paused_normal = p.hash;
+    op_step(&s, OP_SLEEP, 3700);
+    op_step(&s, OP_RESET, 3800);
+    assert(s.awake && !s.running && s.timer_ms == 1000u && s.wake_hint_ms == OP_WAKE_HINT_MS);
+    assert(op_present(&s, &display) && !s.dirty);
+    uint32_t paused_wake = p.hash;
+    assert(paused_wake != paused_normal);
+    /* Paused timer_ms is static, so expiration alone must trigger dirty repaint. */
+    op_step(&s, OP_TICK, 3800u + OP_WAKE_HINT_MS);
+    assert(s.wake_hint_ms == 0u && s.dirty);
+    assert(op_present(&s, &display) && p.hash == paused_normal);
+
+    /* OP_SLEEP while wake_hint_ms is active clears it immediately. */
+    op_step(&s, OP_SLEEP, 6000);
+    op_step(&s, OP_SELECT, 6100);
+    assert(s.wake_hint_ms == OP_WAKE_HINT_MS);
+    op_step(&s, OP_SLEEP, 6200);
+    assert(!s.awake && s.wake_hint_ms == 0u);
+}
+
+static void action_hints(void) {
+    OpState s;
+    Probe p = {0};
+    OpDisplay display = {&p, row, power};
+    assert(op_init(&s, 0, 0));
+    op_step(&s, OP_NEXT, 0);
+    assert(op_present(&s, &display));
+    uint32_t idle_hash = p.hash;
+
+    op_step(&s, OP_SELECT, 0);
+    assert(op_present(&s, &display));
+    uint32_t running_hash = p.hash;
+
+    op_step(&s, OP_SELECT, 5000);
+    assert(op_present(&s, &display));
+    uint32_t paused_hash = p.hash;
+
+    op_step(&s, OP_SELECT, 5000);
+    op_step(&s, OP_TICK, 5000u + OP_TIMER_MAX);
+    assert(!s.running && s.timer_ms == OP_TIMER_MAX);
+    /* Wake after idle sleep, then expire wake hint to inspect max-state action bar. */
+    op_step(&s, OP_SELECT, 5000u + OP_TIMER_MAX + 100u);
+    op_step(&s, OP_TICK, 5000u + OP_TIMER_MAX + 100u + OP_WAKE_HINT_MS);
+    assert(s.awake && s.wake_hint_ms == 0u);
+    assert(op_present(&s, &display));
+    uint32_t max_hash = p.hash;
+
+    assert(idle_hash != running_hash);
+    assert(running_hash != paused_hash);
+    assert(paused_hash != max_hash);
+    assert(idle_hash != max_hash);
+}
+
 static void sequence(void) {
     OpState s;
     Probe p = {0};
@@ -122,7 +216,8 @@ static void sequence(void) {
         x = x * 1664525u + 1013904223u;
         t += x % 18000u;
         op_step(&s, (OpEvent)(x % 5u), t);
-        assert(s.wall_ms < 86400000u && s.timer_ms < 6000000u && s.idle_ms <= 15000u);
+        assert(s.wall_ms < 86400000u && s.timer_ms < 6000000u && s.idle_ms <= 15000u &&
+               s.wake_hint_ms <= OP_WAKE_HINT_MS && (s.awake || s.wake_hint_ms == 0u));
         if (i % 10 == 0)
             assert(op_present(&s, &display));
     }
@@ -183,7 +278,9 @@ int main(void) {
     stopwatch();
     presentation();
     retry();
+    wake_hint();
+    action_hints();
     sequence();
-    puts("8 host checks passed");
+    puts("10 host checks passed");
     return EXIT_SUCCESS;
 }

@@ -31,6 +31,7 @@ void op_step(OpState *s, OpEvent event, uint32_t tick_ms) {
     uint32_t delta = tick_ms - s->previous_ms;
     uint32_t old_wall = s->wall_ms, old_timer = s->timer_ms;
     bool was_awake = s->awake;
+    bool had_wake_hint = s->wake_hint_ms > 0u;
     s->previous_ms = tick_ms;
     s->wall_ms = (s->wall_ms + delta % DAY_MS) % DAY_MS;
     if (s->running) {
@@ -41,6 +42,7 @@ void op_step(OpState *s, OpEvent event, uint32_t tick_ms) {
                 s->dirty = true;
         }
     }
+    s->wake_hint_ms = delta >= s->wake_hint_ms ? 0u : s->wake_hint_ms - delta;
     if (s->idle_timeout_ms != OP_IDLE_TIMEOUT_OFF) {
         s->idle_ms = advance(s->idle_ms, delta, s->idle_timeout_ms);
         if (s->idle_ms >= s->idle_timeout_ms)
@@ -48,6 +50,8 @@ void op_step(OpState *s, OpEvent event, uint32_t tick_ms) {
     }
     if (event == OP_SLEEP)
         s->awake = false;
+    if (!s->awake)
+        s->wake_hint_ms = 0u;
     if (event == OP_NEXT || event == OP_SELECT || event == OP_RESET) {
         if (s->awake) {
             if (event == OP_NEXT) {
@@ -58,6 +62,9 @@ void op_step(OpState *s, OpEvent event, uint32_t tick_ms) {
                 if (event == OP_RESET && !s->running)
                     s->timer_ms = 0;
             }
+            s->wake_hint_ms = 0u;
+        } else {
+            s->wake_hint_ms = OP_WAKE_HINT_MS;
         }
         /* Consume the first event after sleep only as a wake request. */
         s->idle_ms = 0;
@@ -65,7 +72,9 @@ void op_step(OpState *s, OpEvent event, uint32_t tick_ms) {
         s->dirty = true;
     }
     if (was_awake != s->awake ||
-        (s->awake && (s->page == OP_CLOCK ? s->wall_ms / 1000u != old_wall / 1000u
-                                          : s->timer_ms / 100u != old_timer / 100u)))
+        (s->awake &&
+         ((had_wake_hint && s->wake_hint_ms == 0u) ||
+          (s->page == OP_CLOCK ? s->wall_ms / 1000u != old_wall / 1000u
+                               : s->timer_ms / 100u != old_timer / 100u))))
         s->dirty = true;
 }
