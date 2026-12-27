@@ -9,12 +9,12 @@ from openpulse.exceptions import (
 )
 
 from openpulse.protocol.protobuf import (
-    get_field,
-    repeated_fields
+    ParsedMessage,
+    parse_message
 )
 
 from openpulse.protocol.commands import (
-    validate_response
+    parse_and_validate_response
 )
 
 from openpulse.protocol.identifiers import (
@@ -29,20 +29,25 @@ from openpulse.models import (
 )
 
 
-def fitness_message(
+def _extract_fitness_message(
     payload,
     field_number,
     fitness_type,
-    expected_identifier=None
+    expected_identifier=None,
+    parsed_payload=None
 ):
 
-    validate_response(payload, 113)
+    if parsed_payload is None:
+        _, parsed_payload = parse_and_validate_response(
+            payload, 113
+        )
 
-    fitness = get_field(payload, 9, 2)
-    message = get_field(fitness, field_number, 2)
+    fitness = parse_message(parsed_payload.get(9, 2))
+    message_bytes = fitness.get(field_number, 2)
+    parsed_message = parse_message(message_bytes)
 
     identifier = decode_identifier(
-        get_field(message, 1, 2)
+        parsed_message.get(1, 2)
     )
 
     if identifier.fitness_type != fitness_type:
@@ -62,7 +67,47 @@ def fitness_message(
                 "Response identifier differs from request"
             )
 
-    return identifier, message
+    return identifier, message_bytes, parsed_message
+
+
+def _fitness_message_parsed(
+    payload,
+    field_number,
+    fitness_type,
+    expected_identifier=None,
+    parsed_payload=None
+):
+
+    identifier, _, parsed_message = (
+        _extract_fitness_message(
+            payload,
+            field_number,
+            fitness_type,
+            expected_identifier,
+            parsed_payload=parsed_payload
+        )
+    )
+
+    return identifier, parsed_message
+
+
+def fitness_message(
+    payload,
+    field_number,
+    fitness_type,
+    expected_identifier=None
+):
+
+    identifier, message_bytes, _ = (
+        _extract_fitness_message(
+            payload,
+            field_number,
+            fitness_type,
+            expected_identifier
+        )
+    )
+
+    return identifier, message_bytes
 
 
 def decode_series(
@@ -74,11 +119,14 @@ def decode_series(
     semantic_status=SemanticStatus.RAW
 ):
 
-    frequency = get_field(
-        message, frequency_field, 0
+    parsed = (
+        message
+        if isinstance(message, ParsedMessage)
+        else parse_message(message)
     )
 
-    raw = get_field(message, data_field, 2)
+    frequency = parsed.get(frequency_field, 0)
+    raw = parsed.get(data_field, 2)
 
     if frequency <= 0:
         raise DecodeError("Invalid sample frequency")
@@ -118,18 +166,30 @@ def decode_timed_samples(
     semantic_status=SemanticStatus.RAW
 ):
 
-    sample_list = get_field(message, 2, 2)
+    parsed = (
+        message
+        if isinstance(message, ParsedMessage)
+        else parse_message(message)
+    )
+
+    sample_list = parse_message(parsed.get(2, 2))
 
     samples = []
+    append = samples.append
+    fromtimestamp = datetime.fromtimestamp
+    utc = timezone.utc
+    parse_msg = parse_message
+    sample_cls = TimedSample
 
-    for raw in repeated_fields(sample_list, 1, 2):
+    for raw in sample_list.repeated(1, 2):
 
-        timestamp = get_field(raw, 1, 0)
-        value = get_field(raw, 2, 0)
+        sample = parse_msg(raw)
+        timestamp = sample.get(1, 0)
+        value = sample.get(2, 0)
 
         try:
-            timestamp = datetime.fromtimestamp(
-                timestamp, tz=timezone.utc
+            timestamp = fromtimestamp(
+                timestamp, tz=utc
             )
 
         except (ValueError, OverflowError, OSError) as exc:
@@ -137,8 +197,8 @@ def decode_timed_samples(
                 "Invalid measurement timestamp"
             ) from exc
 
-        samples.append(
-            TimedSample(
+        append(
+            sample_cls(
                 timestamp=timestamp,
                 value_raw=value,
                 raw=raw,

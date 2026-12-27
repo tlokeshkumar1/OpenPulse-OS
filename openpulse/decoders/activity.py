@@ -5,15 +5,24 @@ from openpulse.models import (
     SemanticStatus
 )
 
-from .common import fitness_message, decode_series
+from .common import (
+    _fitness_message_parsed,
+    decode_series
+)
 
 
-def decode_daily_activity(
-    payload, expected_identifier=None
+def _decode_daily_activity_parsed(
+    payload,
+    expected_identifier=None,
+    parsed_payload=None
 ):
 
-    identifier, message = fitness_message(
-        payload, 4, 0, expected_identifier
+    identifier, message = _fitness_message_parsed(
+        payload,
+        4,
+        0,
+        expected_identifier,
+        parsed_payload=parsed_payload
     )
 
     return DailyActivity(
@@ -33,4 +42,13 @@ def decode_daily_activity(
         calories=decode_series(
             message, 6, 7, width=2
         )
+    )
+
+
+def decode_daily_activity(
+    payload, expected_identifier=None
+):
+
+    return _decode_daily_activity_parsed(
+        payload, expected_identifier
     )

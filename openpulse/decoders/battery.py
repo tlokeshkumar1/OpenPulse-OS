@@ -2,14 +2,25 @@
 
 from openpulse.exceptions import DecodeError
 from openpulse.models import BatteryInfo
-from openpulse.protocol.protobuf import get_field
-from openpulse.protocol.commands import validate_response
+from openpulse.protocol.protobuf import (
+    ParsedMessage,
+    parse_message
+)
+from openpulse.protocol.commands import (
+    parse_and_validate_response
+)
 
 
 def decode_battery_message(message):
 
-    percentage = get_field(message, 1, 0)
-    charge_state = get_field(message, 2, 0)
+    parsed = (
+        message
+        if isinstance(message, ParsedMessage)
+        else parse_message(message)
+    )
+
+    percentage = parsed.get(1, 0)
+    charge_state = parsed.get(2, 0)
 
     if not 0 <= percentage <= 100:
         raise DecodeError("Invalid battery percentage")
@@ -25,12 +36,22 @@ def decode_battery_message(message):
     )
 
 
-def decode_battery(payload):
+def _decode_battery_parsed(
+    payload, parsed_payload=None
+):
 
-    validate_response(payload, 33)
+    if parsed_payload is None:
+        _, parsed_payload = parse_and_validate_response(
+            payload, 33
+        )
 
-    device = get_field(payload, 4, 2)
+    device = parse_message(parsed_payload.get(4, 2))
 
     return decode_battery_message(
-        get_field(device, 2, 2)
+        device.get(2, 2)
     )
+
+
+def decode_battery(payload):
+
+    return _decode_battery_parsed(payload)

@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from openpulse.protocol.protobuf import (
-    get_field,
-    repeated_fields
+    ParsedMessage,
+    parse_message
 )
 
 from openpulse.exceptions import DecodeError
@@ -25,18 +25,20 @@ class FitnessIdentifier:
 
 def decode_identifier(raw: bytes):
 
-    time_message = get_field(raw, 1, 2)
-    fitness_type = get_field(raw, 2, 0)
+    parsed = parse_message(raw)
+    time_bytes = parsed.get(1, 2)
+    fitness_type = parsed.get(2, 0)
+    time_message = parse_message(time_bytes)
 
     try:
 
         timestamp = datetime(
-            get_field(time_message, 1, 0),
-            get_field(time_message, 2, 0),
-            get_field(time_message, 3, 0),
-            get_field(time_message, 4, 0),
-            get_field(time_message, 5, 0),
-            get_field(time_message, 6, 0)
+            time_message.get(1, 0),
+            time_message.get(2, 0),
+            time_message.get(3, 0),
+            time_message.get(4, 0),
+            time_message.get(5, 0),
+            time_message.get(6, 0)
         )
 
     except ValueError as exc:
@@ -51,23 +53,29 @@ def decode_identifier(raw: bytes):
     )
 
 
+def _decode_identifier_list_parsed(
+    parsed: ParsedMessage
+):
+
+    fitness = parse_message(parsed.get(9, 2))
+    identifiers = parse_message(fitness.get(2, 2))
+
+    return [
+        decode_identifier(raw)
+        for raw in identifiers.repeated(1, 2)
+    ]
+
+
 def decode_identifier_list(payload: bytes):
 
-    if get_field(payload, 1, 0) != 112:
+    parsed = parse_message(payload)
+
+    if parsed.get(1, 0) != 112:
         raise DecodeError(
             "Expected command 112 response"
         )
 
-    fitness = get_field(payload, 9, 2)
-
-    identifiers = get_field(fitness, 2, 2)
-
-    return [
-        decode_identifier(raw)
-        for raw in repeated_fields(
-            identifiers, 1, 2
-        )
-    ]
+    return _decode_identifier_list_parsed(parsed)
 
 
 def unique_identifiers(records):
