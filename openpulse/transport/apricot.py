@@ -66,6 +66,8 @@ class ApricotTransport:
         self._overflow = False
         self._active = False
         self._faulted = False
+        self._disconnected = asyncio.Event()
+        self._disconnect_callback_client = None
 
     @property
     def connection_generation(self):
@@ -162,6 +164,8 @@ class ApricotTransport:
 
             self._generation += 1
             generation = self._generation
+            disconnected = asyncio.Event()
+            self._disconnected = disconnected
 
             def notification(sender, data):
                 if generation != self._generation:
@@ -169,10 +173,18 @@ class ApricotTransport:
 
                 self._notification(sender, data)
 
+            def on_disconnect(_client):
+                if generation != self._generation:
+                    return
+
+                disconnected.set()
+
             self._client = BleakClient(
                 device,
-                timeout=CONNECT_TIMEOUT
+                timeout=CONNECT_TIMEOUT,
+                disconnected_callback=on_disconnect
             )
+            self._disconnect_callback_client = self._client
 
             try:
 
@@ -238,6 +250,8 @@ class ApricotTransport:
         self._generation += 1
         self._active = False
         self._faulted = True
+        self._disconnected.set()
+        self._disconnect_callback_client = None
         self._drain()
 
         client = self._client
@@ -340,7 +354,14 @@ class ApricotTransport:
                     "Notification queue overflow"
                 )
 
-            if not self.connected:
+            use_disconnect_event = (
+                self._client is not None
+                and self._disconnect_callback_client is self._client
+            )
+
+            if not self.connected or (
+                use_disconnect_event and self._disconnected.is_set()
+            ):
                 raise ConnectionError(
                     "Smartwatch disconnected"
                 )
@@ -348,6 +369,59 @@ class ApricotTransport:
             remaining = deadline - loop.time()
 
             if remaining <= 0:
+                raise ResponseTimeoutError(
+                    "Apricot response timeout"
+                )
+
+            if not self._queue.empty():
+                return self._queue.get_nowait()
+
+            if use_disconnect_event:
+
+                queue_task = asyncio.create_task(
+                    self._queue.get()
+                )
+                disconnect_task = asyncio.create_task(
+                    self._disconnected.wait()
+                )
+
+                try:
+
+                    done, _pending = await asyncio.wait(
+                        (queue_task, disconnect_task),
+                        timeout=remaining,
+                        return_when=asyncio.FIRST_COMPLETED
+                    )
+
+                finally:
+
+                    for task in (queue_task, disconnect_task):
+                        if not task.done():
+                            task.cancel()
+
+                    await asyncio.gather(
+                        queue_task,
+                        disconnect_task,
+                        return_exceptions=True
+                    )
+
+                if self._overflow:
+                    raise TransportError(
+                        "Notification queue overflow"
+                    )
+
+                if (
+                    disconnect_task in done
+                    or self._disconnected.is_set()
+                    or not self.connected
+                ):
+                    raise ConnectionError(
+                        "Smartwatch disconnected"
+                    )
+
+                if queue_task in done:
+                    return queue_task.result()
+
                 raise ResponseTimeoutError(
                     "Apricot response timeout"
                 )
