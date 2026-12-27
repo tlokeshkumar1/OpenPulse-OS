@@ -43,7 +43,10 @@ class ApricotTransport:
     def __init__(
         self,
         address=None,
-        response_timeout=RESPONSE_TIMEOUT
+        response_timeout=RESPONSE_TIMEOUT,
+        *,
+        allow_unpinned_discovery=False,
+        require_pairing=True
     ):
 
         if (
@@ -54,8 +57,30 @@ class ApricotTransport:
         ):
             raise ValueError("Invalid timeout")
 
+        if address is not None:
+            if (
+                not isinstance(address, str)
+                or not address.strip()
+            ):
+                raise ValueError("Invalid device address")
+            address = address.strip()
+
+        if not isinstance(allow_unpinned_discovery, bool):
+            raise ValueError(
+                "Invalid allow_unpinned_discovery flag"
+            )
+
+        if not isinstance(require_pairing, bool):
+            raise ValueError(
+                "Invalid require_pairing flag"
+            )
+
         self.address = address
         self.response_timeout = response_timeout
+        self.allow_unpinned_discovery = (
+            allow_unpinned_discovery
+        )
+        self.require_pairing = require_pairing
 
         self._client = None
         self._generation = 0
@@ -92,12 +117,23 @@ class ApricotTransport:
 
     async def discover(self):
 
+        if (
+            not self.address
+            and not self.allow_unpinned_discovery
+        ):
+            raise ValueError(
+                "Explicit device address is required "
+                "unless allow_unpinned_discovery=True"
+            )
+
         devices = await BleakScanner.discover(
             timeout=SCAN_TIMEOUT,
             return_adv=True
         )
 
         matches = []
+        target_name = DEVICE_NAME.lower()
+        target_service = SERVICE_UUID.lower()
 
         for device, adv in devices.values():
 
@@ -111,7 +147,20 @@ class ApricotTransport:
                 ):
                     matches.append(device)
 
-            elif DEVICE_NAME.lower() in name.lower():
+            elif name.lower().startswith(target_name):
+
+                service_uuids = getattr(
+                    adv, "service_uuids", None
+                )
+
+                if service_uuids:
+                    advertised = {
+                        str(uuid).lower()
+                        for uuid in service_uuids
+                    }
+
+                    if target_service not in advertised:
+                        continue
 
                 matches.append(device)
 
@@ -149,6 +198,46 @@ class ApricotTransport:
 
         self._overflow = False
 
+    async def _verify_pairing(self):
+
+        pair = getattr(self._client, "pair", None)
+
+        if not callable(pair):
+            raise ConnectionError(
+                "BLE client does not support pairing; "
+                "pass require_pairing=False to disable"
+            )
+
+        try:
+            paired = await pair()
+
+        except NotImplementedError as exc:
+            raise ConnectionError(
+                "BLE pairing is not supported by this "
+                "backend; on OS-managed stacks such as "
+                "macOS CoreBluetooth, verify OS-level "
+                "bonding and pass require_pairing=False "
+                "to opt out of explicit pairing"
+            ) from exc
+
+        except ConnectionError:
+            raise
+
+        except Exception as exc:
+            raise ConnectionError(
+                f"BLE pairing failed: {exc}"
+            ) from exc
+
+        if paired is False:
+            raise ConnectionError(
+                "BLE pairing was not completed"
+            )
+
+        if not self.connected:
+            raise ConnectionError(
+                "Connection lost during pairing"
+            )
+
     async def connect(self):
 
         async with self._lock:
@@ -182,6 +271,9 @@ class ApricotTransport:
                     raise ConnectionError(
                         "Connection not established"
                     )
+
+                if self.require_pairing:
+                    await self._verify_pairing()
 
                 for uuid in (RX_UUID, TX_UUID):
 
