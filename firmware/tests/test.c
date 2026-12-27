@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     unsigned rows, calls, fail_row;
@@ -126,6 +127,252 @@ static void sequence(void) {
     }
 }
 
+typedef struct {
+    uint16_t pixels[OP_HEIGHT][OP_WIDTH];
+    unsigned rows, power_calls, fail_row;
+    bool powered, fail_power;
+} Canvas;
+
+static bool canvas_power(void *ctx, bool on) {
+    Canvas *c = ctx;
+    c->power_calls++;
+    if (c->fail_power)
+        return false;
+    c->powered = on;
+    return true;
+}
+
+static bool canvas_row(void *ctx, uint16_t y, const uint16_t *pixels, uint16_t width) {
+    Canvas *c = ctx;
+    assert(c->powered && y < OP_HEIGHT && width == OP_WIDTH);
+    c->rows++;
+    if (c->fail_row && c->rows == c->fail_row)
+        return false;
+    memcpy(c->pixels[y], pixels, sizeof(uint16_t) * width);
+    return true;
+}
+
+static void assert_canvas_parity(const OpState *s, const Canvas *partial) {
+    OpState ref = *s;
+    Canvas full = {0};
+    OpDisplay ref_display = {&full, canvas_row, canvas_power};
+    ref.dirty = true;
+    ref.dirty_bands = OP_BAND_FULL;
+    ref.power_known = false;
+    assert(op_present(&ref, &ref_display));
+    assert(partial->powered == full.powered);
+    if (s->awake)
+        assert(memcmp(partial->pixels, full.pixels, sizeof full.pixels) == 0);
+}
+
+static void ignored_buttons(void) {
+    OpState s;
+    Canvas c = {0};
+    OpDisplay display = {&c, canvas_row, canvas_power};
+
+    /* 1 & 2: OP_SELECT and OP_RESET on OP_CLOCK while awake */
+    assert(op_init(&s, 0, 10 * 3600u + 9 * 60u + 42u));
+    assert(op_present_partial(&s, &display));
+    c.rows = 0;
+    c.power_calls = 0;
+
+    op_step(&s, OP_TICK, 50);
+    assert(s.idle_ms == 50 && !s.dirty);
+    op_step(&s, OP_SELECT, 50);
+    assert(s.idle_ms == 0 && !s.dirty && s.dirty_bands == 0);
+    assert(op_present_partial(&s, &display) && c.rows == 0 && c.power_calls == 0);
+
+    op_step(&s, OP_TICK, 100);
+    assert(s.idle_ms == 50 && !s.dirty);
+    op_step(&s, OP_RESET, 100);
+    assert(s.idle_ms == 0 && !s.dirty && s.dirty_bands == 0);
+    assert(op_present_partial(&s, &display) && c.rows == 0 && c.power_calls == 0);
+
+    /* 3: OP_RESET on stopped OP_TIMER when timer_ms == 0 */
+    op_step(&s, OP_NEXT, 100);
+    assert(op_present_partial(&s, &display));
+    c.rows = 0;
+    c.power_calls = 0;
+    op_step(&s, OP_TICK, 150);
+    assert(s.idle_ms == 50 && !s.dirty);
+    op_step(&s, OP_RESET, 150);
+    assert(s.idle_ms == 0 && !s.dirty && s.dirty_bands == 0);
+    assert(op_present_partial(&s, &display) && c.rows == 0 && c.power_calls == 0);
+
+    /* 4: OP_RESET on running OP_TIMER */
+    op_step(&s, OP_SELECT, 150);
+    assert(s.running && op_present_partial(&s, &display));
+    c.rows = 0;
+    c.power_calls = 0;
+    op_step(&s, OP_TICK, 200);
+    assert(s.idle_ms == 50 && !s.dirty);
+    op_step(&s, OP_RESET, 200);
+    assert(s.running && s.idle_ms == 0 && !s.dirty && s.dirty_bands == 0);
+    assert(op_present_partial(&s, &display) && c.rows == 0 && c.power_calls == 0);
+
+    /* 5: OP_SELECT on OP_TIMER stopped at OP_TIMER_MAX */
+    op_step(&s, OP_TICK, 200u + OP_TIMER_MAX);
+    op_step(&s, OP_NEXT, 200u + OP_TIMER_MAX); /* wake */
+    assert(!s.running && s.timer_ms == OP_TIMER_MAX && s.awake);
+    assert(op_present_partial(&s, &display));
+    c.rows = 0;
+    c.power_calls = 0;
+    op_step(&s, OP_TICK, 250u + OP_TIMER_MAX);
+    assert(s.idle_ms == 50 && !s.dirty);
+    op_step(&s, OP_SELECT, 250u + OP_TIMER_MAX);
+    assert(!s.running && s.idle_ms == 0 && !s.dirty && s.dirty_bands == 0);
+    assert(op_present_partial(&s, &display) && c.rows == 0 && c.power_calls == 0);
+}
+
+static void partial_parity(void) {
+    OpState s;
+    Canvas c = {0};
+    OpDisplay display = {&c, canvas_row, canvas_power};
+
+    assert(op_init(&s, 0, 10 * 3600u + 9 * 60u + 55u));
+    assert(!op_present_partial(NULL, &display));
+    assert(!op_present_partial(&s, NULL));
+    assert(!op_present_partial(&s, &(OpDisplay){0}));
+
+    /* Initial full present */
+    assert(op_present_partial(&s, &display));
+    assert(c.power_calls == 1 && c.rows == 284 && !s.dirty && s.dirty_bands == 0);
+    assert_canvas_parity(&s, &c);
+
+    /* 10 seconds of 1 Hz clock ticks crossing a minute boundary */
+    c.rows = 0;
+    c.power_calls = 0;
+    uint32_t t = 0;
+    for (int i = 0; i < 10; ++i) {
+        t += 1000u;
+        op_step(&s, OP_TICK, t);
+        assert(op_present_partial(&s, &display));
+        assert_canvas_parity(&s, &c);
+    }
+    assert(c.power_calls == 0 && c.rows == 437 && c.rows <= 500);
+
+    /* Switch to stopwatch */
+    c.rows = 0;
+    c.power_calls = 0;
+    op_step(&s, OP_NEXT, t);
+    assert(op_present_partial(&s, &display));
+    assert(c.power_calls == 0 && c.rows == 284);
+    assert_canvas_parity(&s, &c);
+
+    /* Start stopwatch and run 10 seconds at 10 Hz (100 ticks) */
+    op_step(&s, OP_SELECT, t);
+    assert(op_present_partial(&s, &display));
+    assert_canvas_parity(&s, &c);
+
+    c.rows = 0;
+    c.power_calls = 0;
+    unsigned bar_only_ticks = 0;
+    for (int i = 0; i < 100; ++i) {
+        unsigned before = c.rows;
+        t += 100u;
+        op_step(&s, OP_TICK, t);
+        assert(op_present_partial(&s, &display));
+        if (c.rows - before == 14u)
+            bar_only_ticks++;
+        assert_canvas_parity(&s, &c);
+    }
+    assert(c.power_calls == 0 && bar_only_ticks == 90 && c.rows == 2170 && c.rows <= 2264);
+
+    /* Sub-100ms pause, resume, pause, reset, and OP_TIMER_MAX parity */
+    t += 50u;
+    op_step(&s, OP_TICK, t);
+    assert(!s.dirty);
+    op_step(&s, OP_SELECT, t); /* pause at .050s */
+    assert(op_present_partial(&s, &display));
+    assert_canvas_parity(&s, &c);
+
+    op_step(&s, OP_RESET, t); /* reset non-zero */
+    assert(op_present_partial(&s, &display));
+    assert_canvas_parity(&s, &c);
+
+    /* Sleep and wake cycles */
+    c.rows = 0;
+    c.power_calls = 0;
+    op_step(&s, OP_SLEEP, t);
+    assert(op_present_partial(&s, &display));
+    assert(c.power_calls == 1 && !c.powered && c.rows == 0);
+
+    t += 3000u;
+    op_step(&s, OP_TICK, t);
+    assert(op_present_partial(&s, &display));
+    assert(c.power_calls == 1 && c.rows == 0);
+
+    t += 10u;
+    op_step(&s, OP_SELECT, t); /* wake only */
+    assert(op_present_partial(&s, &display));
+    assert(c.power_calls == 2 && c.powered && c.rows == 284);
+    assert_canvas_parity(&s, &c);
+
+    /* Sleep and wake before presenting skips redundant power toggle */
+    c.rows = 0;
+    c.power_calls = 0;
+    op_step(&s, OP_SLEEP, t);
+    op_step(&s, OP_SELECT, t + 100u);
+    assert(op_present_partial(&s, &display));
+    assert(c.power_calls == 0 && c.powered && c.rows == 284);
+    assert_canvas_parity(&s, &c);
+}
+
+static void partial_retry(void) {
+    OpState s;
+    Canvas c = {0};
+    OpDisplay display = {&c, canvas_row, canvas_power};
+
+    assert(op_init(&s, 0, 0));
+    assert(op_present_partial(&s, &display));
+
+    /* Trigger a partial band update (bar + footer), fail mid-band */
+    c.rows = 0;
+    c.power_calls = 0;
+    c.fail_row = 5;
+    op_step(&s, OP_TICK, 1000);
+    assert(!op_present_partial(&s, &display));
+    assert(s.dirty && s.dirty_bands == OP_BAND_FULL && !s.power_known && c.rows == 5);
+
+    /* Fail power on retry */
+    c.rows = 0;
+    c.power_calls = 0;
+    c.fail_row = 0;
+    c.fail_power = true;
+    assert(!op_present_partial(&s, &display));
+    assert(s.dirty && s.dirty_bands == OP_BAND_FULL && !s.power_known && c.power_calls == 1 &&
+           c.rows == 0);
+
+    /* Clean full retry recovers power and all 284 rows */
+    c.rows = 0;
+    c.power_calls = 0;
+    c.fail_power = false;
+    assert(op_present_partial(&s, &display));
+    assert(!s.dirty && s.dirty_bands == 0 && s.power_known && c.power_calls == 1 && c.rows == 284);
+    assert_canvas_parity(&s, &c);
+}
+
+static void partial_sequence(void) {
+    OpState s;
+    Canvas c = {0};
+    OpDisplay display = {&c, canvas_row, canvas_power};
+    uint32_t x = 11, t = 0;
+    assert(op_init(&s, t, 0));
+    assert(op_present_partial(&s, &display));
+    assert_canvas_parity(&s, &c);
+    for (int i = 0; i < 2000; ++i) {
+        x = x * 1664525u + 1013904223u;
+        t += x % 18000u;
+        op_step(&s, (OpEvent)(x % 5u), t);
+        if (i % 10 == 0) {
+            bool was_dirty = s.dirty;
+            assert(op_present_partial(&s, &display));
+            if (was_dirty)
+                assert_canvas_parity(&s, &c);
+        }
+    }
+}
+
 int main(void) {
     invalid();
     rollover();
@@ -134,6 +381,10 @@ int main(void) {
     presentation();
     retry();
     sequence();
-    puts("7 host checks passed");
+    ignored_buttons();
+    partial_parity();
+    partial_retry();
+    partial_sequence();
+    puts("11 host checks passed");
     return EXIT_SUCCESS;
 }
