@@ -46,7 +46,7 @@ All hardware compatibility decisions remain open. If a mandatory vendor stack ow
 | --- | --- | --- |
 | M0 evidence and SDK | Traceable inventory, no copied private data, original regression suite passes synthetically | Complete for current sources |
 | M1 watch UI on host | C clock and stopwatch, input events, sleep transitions, display failure recovery, deterministic rendered frames | Implemented on host |
-| M2 virtual OS services | Queue, timer scheduler, storage and power simulations pass overflow, time drift and interrupted-write scenarios | Next independent engineering work |
+| M2 virtual OS services | Queue, timer scheduler, storage and power simulations pass overflow, time drift and interrupted-write scenarios | [Host prototype](../docs/ARCHITECTURE.md) tested for overflow, time rollover, temporary file and truncated record recovery. RTC drift and physical storage remain open |
 | M3 target selection | Reviewed board, CPU, ABI, boot, memory, panel and toolchain evidence | Blocked by missing technical sources |
 | M4 platform port | Implement a board HAL against documented APIs, compile offline and check resource limits and RTOS fit in a qualified simulator | Depends on M3 |
 | M5 deployment feasibility | Independent review of stock image, supported application path, complete backup and recovery evidence | Unresolved, no device action authorized |
