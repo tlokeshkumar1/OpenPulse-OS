@@ -24,7 +24,8 @@ from openpulse.protocol.protobuf import (
 
 from openpulse.protocol.identifiers import (
     FitnessIdentifier,
-    decode_identifier
+    decode_identifier,
+    encode_identifier
 )
 
 
@@ -75,8 +76,18 @@ def build_request(
                 verified.fitness_type
             ) from exc
 
+        canonical_raw = encode_identifier(
+            verified.timestamp,
+            verified.fitness_type
+        )
+
+        if verified.raw != canonical_raw:
+            raise ProtocolError(
+                "Identifier is not canonically encoded"
+            )
+
         fitness = message_field(
-            1, verified.raw
+            1, canonical_raw
         )
 
         payload += message_field(9, fitness)
