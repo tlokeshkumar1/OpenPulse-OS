@@ -34,6 +34,8 @@ static void invalid(void) {
     OpState s;
     assert(!op_init(NULL, 0, 0));
     assert(!op_init(&s, 0, 86400));
+    assert(!op_set_idle_timeout(NULL, OP_IDLE_TIMEOUT_DEFAULT_MS));
+    assert(!op_set_idle_timeout(NULL, OP_IDLE_TIMEOUT_OFF));
     assert(op_init(&s, 0, 0));
     assert(!op_present(&s, NULL));
     assert(!op_present(&s, &(OpDisplay){0}));
@@ -126,14 +128,62 @@ static void sequence(void) {
     }
 }
 
+static void idle_timeout(void) {
+    OpState s;
+    assert(op_init(&s, 0, 0));
+    assert(s.idle_timeout_ms == OP_IDLE_TIMEOUT_DEFAULT_MS);
+
+    /* Disabled auto-sleep stays awake across ticks and rollover, while honoring OP_SLEEP. */
+    assert(op_set_idle_timeout(&s, OP_IDLE_TIMEOUT_OFF));
+    assert(s.idle_timeout_ms == 0u && s.idle_ms == 0u);
+    op_step(&s, OP_TICK, 300000u);
+    assert(s.awake && s.idle_ms == 0u);
+    op_step(&s, OP_TICK, UINT32_MAX - 100u);
+    op_step(&s, OP_TICK, 50000u);
+    assert(s.awake && s.idle_ms == 0u);
+    op_step(&s, OP_SLEEP, 50010u);
+    assert(!s.awake);
+    op_step(&s, OP_NEXT, 50020u);
+    assert(s.awake && s.page == OP_CLOCK);
+
+    /* Extended 10x timeout (150000 ms) remains awake until 150000 ms. */
+    assert(op_set_idle_timeout(&s, 150000u));
+    assert(s.idle_timeout_ms == 150000u && s.idle_ms == 0u);
+    op_step(&s, OP_TICK, 50020u + 149999u);
+    assert(s.awake && s.idle_ms == 149999u);
+    op_step(&s, OP_TICK, 50020u + 150000u);
+    assert(!s.awake && s.idle_ms == 150000u);
+
+    /* Lowering timeout below accumulated idle_ms resets idle_ms without underflow or early sleep. */
+    op_step(&s, OP_NEXT, 200030u);
+    assert(s.awake && s.idle_ms == 0u);
+    op_step(&s, OP_TICK, 210030u);
+    assert(s.awake && s.idle_ms == 10000u);
+    assert(op_set_idle_timeout(&s, 5000u));
+    assert(s.idle_ms == 0u);
+    op_step(&s, OP_TICK, 215029u);
+    assert(s.awake && s.idle_ms == 4999u);
+    op_step(&s, OP_TICK, 215030u);
+    assert(!s.awake && s.idle_ms == 5000u);
+
+    /* UINT32_MAX timeout works without integer overflow. */
+    op_step(&s, OP_NEXT, 0u);
+    assert(op_set_idle_timeout(&s, UINT32_MAX));
+    op_step(&s, OP_TICK, UINT32_MAX - 1u);
+    assert(s.awake && s.idle_ms == UINT32_MAX - 1u);
+    op_step(&s, OP_TICK, UINT32_MAX);
+    assert(!s.awake && s.idle_ms == UINT32_MAX);
+}
+
 int main(void) {
     invalid();
     rollover();
     sleep_wake();
+    idle_timeout();
     stopwatch();
     presentation();
     retry();
     sequence();
-    puts("7 host checks passed");
+    puts("8 host checks passed");
     return EXIT_SUCCESS;
 }
