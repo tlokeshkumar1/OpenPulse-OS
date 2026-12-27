@@ -4,6 +4,8 @@ A portable C11 watch runtime and native SDL2 simulator for research toward the N
 
 [NSW-63 physical investigation, blockers and offline tools](research/PHYSICAL.md)
 
+[Track A · Offline watch-face editor, Windows setup and eight samples](watchfaces/README.md)
+
 ## JARVIS Edition gallery
 
 These **48 previews** cover all 38 simulator pages, including eight Home watch faces and four launcher grids. The assistant, health readings, payments and SOS actions are simulated. See the [simulator guide](docs/JARVIS.md) for controls and limitations.
