@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 
 from types import SimpleNamespace
@@ -236,6 +237,55 @@ class IdentityTests(unittest.IsolatedAsyncioTestCase):
             )
 
             transport._active = False
+
+            await transport.disconnect()
+
+    async def test_stale_disconnect_callback_ignored(self):
+
+        transport = self.setup_transport()
+
+        first = SimulatedBLE()
+        second = SimulatedBLE()
+        disconnect_callbacks = []
+
+        def make_client(_device, *, timeout=None, disconnected_callback=None):
+            disconnect_callbacks.append(disconnected_callback)
+            return first if len(disconnect_callbacks) == 1 else second
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            side_effect=make_client
+        ), patch(
+            "openpulse.transport.apricot.asyncio.sleep",
+            new_callable=AsyncMock
+        ):
+
+            await transport.connect()
+            await transport.disconnect()
+            await transport.connect()
+
+            self.assertEqual(len(disconnect_callbacks), 2)
+            self.assertIsNotNone(disconnect_callbacks[0])
+            self.assertIsNotNone(disconnect_callbacks[1])
+
+            # Invoke stale disconnect callback from the first generation.
+            disconnect_callbacks[0](first)
+
+            self.assertFalse(transport._disconnected.is_set())
+
+            transport._queue.put_nowait((RX_UUID, b"ok"))
+            loop = asyncio.get_running_loop()
+            self.assertEqual(
+                await transport._receive(loop.time() + 1.0),
+                (RX_UUID, b"ok")
+            )
+
+            # Current generation disconnect callback must signal disconnect.
+            disconnect_callbacks[1](second)
+            self.assertTrue(transport._disconnected.is_set())
+
+            with self.assertRaises(ConnectionError):
+                await transport._receive(loop.time() + 1.0)
 
             await transport.disconnect()
 

@@ -4,12 +4,14 @@ import asyncio
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from openpulse.constants import (
-    RX_UUID, TX_UUID, READY, COMPLETE
+    SERVICE_UUID, RX_UUID, TX_UUID, READY, COMPLETE
 )
 
 from openpulse.exceptions import (
+    ConnectionError,
     FragmentError,
     TransportError,
     ResponseTimeoutError,
@@ -433,6 +435,198 @@ class TransportTests(
 
         self.assertFalse(transport.connected)
         self.assertFalse(watch.is_connected)
+
+    async def _connect_callback_transport(
+        self, response_timeout=1.0
+    ):
+
+        transport = ApricotTransport(
+            address="AA:BB:CC:00:00:01",
+            response_timeout=response_timeout
+        )
+
+        device = SimpleNamespace(
+            address="AA:BB:CC:00:00:01",
+            name="ColorFit Pulse 2 Max_785B"
+        )
+
+        transport.discover = AsyncMock(
+            return_value=device
+        )
+
+        captured = {}
+
+        characteristics = {
+            uuid: SimpleNamespace(
+                uuid=uuid,
+                service_uuid=SERVICE_UUID,
+                properties=[
+                    "notify",
+                    "write-without-response"
+                ],
+                max_write_without_response_size=244
+            )
+            for uuid in (RX_UUID, TX_UUID)
+        }
+
+        class CallbackWatch:
+
+            def __init__(self, disconnected_callback=None):
+                self.is_connected = False
+                self.disconnected_callback = disconnected_callback
+                self.writes = []
+                self.services = SimpleNamespace(
+                    get_characteristic=characteristics.get
+                )
+
+            async def connect(self):
+                self.is_connected = True
+
+            async def disconnect(self):
+                self.is_connected = False
+
+            async def start_notify(self, characteristic, callback):
+                pass
+
+            async def stop_notify(self, uuid):
+                pass
+
+            async def write_gatt_char(
+                self, uuid, packet, response=False
+            ):
+                self.writes.append((uuid, packet))
+
+            def drop_connection(self):
+                self.is_connected = False
+                if self.disconnected_callback is not None:
+                    self.disconnected_callback(self)
+
+        def make_client(_device, *, timeout=None, disconnected_callback=None):
+            watch = CallbackWatch(
+                disconnected_callback=disconnected_callback
+            )
+            captured["watch"] = watch
+            return watch
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            side_effect=make_client
+        ), patch(
+            "openpulse.transport.apricot.asyncio.sleep",
+            new_callable=AsyncMock
+        ):
+            await transport.connect()
+
+        return transport, captured["watch"]
+
+    async def test_disconnected_callback_wakes_receive_immediately(self):
+
+        transport, watch = await self._connect_callback_transport(
+            response_timeout=2.0
+        )
+
+        loop = asyncio.get_running_loop()
+        disconnect_time = None
+
+        async def trigger_disconnect():
+            nonlocal disconnect_time
+            await asyncio.sleep(0.02)
+            disconnect_time = loop.time()
+            watch.drop_connection()
+
+        trigger = asyncio.create_task(trigger_disconnect())
+
+        try:
+            with self.assertRaises(ConnectionError):
+                await transport.request(build_request(32))
+
+            elapsed = loop.time() - disconnect_time
+        finally:
+            await trigger
+
+        self.assertLess(elapsed, 0.1)
+        self.assertTrue(transport._faulted)
+
+    async def test_silent_wait_does_not_poll_wait_for(self):
+
+        transport, _watch = await self._connect_callback_transport(
+            response_timeout=2.0
+        )
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 0.65
+
+        with patch(
+            "openpulse.transport.apricot.asyncio.wait_for",
+            wraps=asyncio.wait_for
+        ) as wait_for_spy:
+            with self.assertRaises(ResponseTimeoutError):
+                await transport._receive(deadline)
+
+        self.assertEqual(wait_for_spy.call_count, 0)
+
+    async def test_receive_timeout_cleans_up_waiter_tasks(self):
+
+        transport, _watch = await self._connect_callback_transport(
+            response_timeout=2.0
+        )
+
+        loop = asyncio.get_running_loop()
+        before_tasks = set(asyncio.all_tasks())
+
+        with self.assertRaises(ResponseTimeoutError):
+            await transport._receive(loop.time() + 0.03)
+
+        await asyncio.sleep(0)
+        after_tasks = set(asyncio.all_tasks())
+        self.assertEqual(after_tasks - before_tasks, set())
+
+        # Verify no orphaned queue getter steals a subsequent notification.
+        expected = (RX_UUID, b"fresh")
+        transport._queue.put_nowait(expected)
+        received = await transport._receive(loop.time() + 1.0)
+        self.assertEqual(received, expected)
+
+    async def test_buffered_queue_fast_path_skips_wait_tasks(self):
+
+        transport, _watch = await self._connect_callback_transport(
+            response_timeout=2.0
+        )
+
+        expected = (RX_UUID, b"buffered")
+        transport._queue.put_nowait(expected)
+
+        loop = asyncio.get_running_loop()
+
+        with patch(
+            "openpulse.transport.apricot.asyncio.wait",
+            wraps=asyncio.wait
+        ) as wait_spy:
+            received = await transport._receive(loop.time() + 1.0)
+
+        self.assertEqual(received, expected)
+        self.assertEqual(wait_spy.call_count, 0)
+
+    async def test_injected_mock_client_fallback_detects_disconnect(self):
+
+        transport, watch = self.make_transport(
+            b"", silent=True
+        )
+        transport.response_timeout = 2.0
+
+        async def drop_connection():
+            await asyncio.sleep(0.05)
+            watch.is_connected = False
+
+        trigger = asyncio.create_task(drop_connection())
+
+        try:
+            with self.assertRaises(ConnectionError):
+                await transport.request(build_request(32))
+        finally:
+            await trigger
+
+        self.assertTrue(transport._faulted)
 
 
 if __name__ == "__main__":
