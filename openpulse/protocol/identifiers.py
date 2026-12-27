@@ -5,7 +5,9 @@ from datetime import datetime
 
 from openpulse.protocol.protobuf import (
     ParsedMessage,
-    parse_message
+    message_field,
+    parse_message,
+    varint_field
 )
 
 from openpulse.exceptions import DecodeError
@@ -23,12 +25,43 @@ class FitnessIdentifier:
         return self.raw.hex(" ")
 
 
+def encode_identifier(
+    timestamp: datetime,
+    fitness_type: int
+) -> bytes:
+
+    time_message = (
+        varint_field(1, timestamp.year)
+        + varint_field(2, timestamp.month)
+        + varint_field(3, timestamp.day)
+        + varint_field(4, timestamp.hour)
+        + varint_field(5, timestamp.minute)
+        + varint_field(6, timestamp.second)
+    )
+
+    return (
+        message_field(1, time_message)
+        + varint_field(2, fitness_type)
+    )
+
+
 def decode_identifier(raw: bytes):
 
     parsed = parse_message(raw)
+
+    if len(parsed) != 2:
+        raise DecodeError(
+            "Unexpected identifier fields"
+        )
+
     time_bytes = parsed.get(1, 2)
     fitness_type = parsed.get(2, 0)
     time_message = parse_message(time_bytes)
+
+    if len(time_message) != 6:
+        raise DecodeError(
+            "Unexpected fitness timestamp fields"
+        )
 
     try:
 
@@ -41,15 +74,24 @@ def decode_identifier(raw: bytes):
             time_message.get(6, 0)
         )
 
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise DecodeError(
             "Invalid fitness timestamp"
         ) from exc
 
+    canonical = encode_identifier(
+        timestamp, fitness_type
+    )
+
+    if raw != canonical:
+        raise DecodeError(
+            "Identifier is not canonically encoded"
+        )
+
     return FitnessIdentifier(
         fitness_type=fitness_type,
         timestamp=timestamp,
-        raw=raw
+        raw=canonical
     )
 
 
