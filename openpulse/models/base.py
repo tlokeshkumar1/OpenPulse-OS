@@ -5,7 +5,20 @@ from datetime import datetime
 from enum import Enum
 
 
+_JSON_SCALAR_TYPES = frozenset(
+    (int, str, float, bool, type(None))
+)
+
+
 def json_value(value):
+
+    value_type = type(value)
+
+    if value_type in _JSON_SCALAR_TYPES:
+        return value
+
+    if value_type is SampleSeries:
+        return value.to_dict()
 
     if isinstance(value, Enum):
         return json_value(value.value)
@@ -67,11 +80,30 @@ class SampleSeries(Model):
         if not isinstance(self.values, tuple):
             raise TypeError("Samples must be a tuple")
 
-        if any(
-            type(value) is not int or value < 0
-            for value in self.values
-        ):
-            raise ValueError("Invalid raw sample")
+        raw_total = 0
+        nonzero_sample_count = 0
+        nonzero_minimum = None
+        nonzero_maximum = None
+
+        for value in self.values:
+            if type(value) is not int or value < 0:
+                raise ValueError("Invalid raw sample")
+
+            if value != 0:
+                raw_total += value
+                nonzero_sample_count += 1
+
+                if (
+                    nonzero_minimum is None
+                    or value < nonzero_minimum
+                ):
+                    nonzero_minimum = value
+
+                if (
+                    nonzero_maximum is None
+                    or value > nonzero_maximum
+                ):
+                    nonzero_maximum = value
 
         if (
             type(self.frequency_raw) is not int
@@ -94,46 +126,99 @@ class SampleSeries(Model):
         ):
             raise TypeError("Invalid semantic status")
 
+        object.__setattr__(self, "_raw_total", raw_total)
+        object.__setattr__(
+            self,
+            "_nonzero_sample_count",
+            nonzero_sample_count
+        )
+        object.__setattr__(
+            self,
+            "_nonzero_minimum",
+            nonzero_minimum
+        )
+        object.__setattr__(
+            self,
+            "_nonzero_maximum",
+            nonzero_maximum
+        )
+        object.__setattr__(self, "_nonzero_values", None)
+
+    def to_dict(self):
+
+        if type(self) is SampleSeries:
+            unit = (
+                self.unit
+                if type(self.unit) in _JSON_SCALAR_TYPES
+                else json_value(self.unit)
+            )
+            return {
+                "values": list(self.values),
+                "frequency_raw": self.frequency_raw,
+                "raw": self.raw.hex(" "),
+                "unit": unit,
+                "sample_interval_minutes_candidate": (
+                    self.sample_interval_minutes_candidate
+                ),
+                "semantic_status": (
+                    self.semantic_status.value
+                )
+            }
+
+        return super().to_dict()
+
     @property
     def sample_count(self):
         return len(self.values)
 
     @property
     def nonzero_sample_count(self):
-        return sum(value != 0 for value in self.values)
+        return self._nonzero_sample_count
 
     @property
     def zero_sample_count(self):
-        return self.sample_count - self.nonzero_sample_count
+        return len(self.values) - self._nonzero_sample_count
 
     @property
     def raw_total(self):
-        return sum(self.values)
+        return self._raw_total
 
     @property
     def nonzero_values(self):
-        return tuple(
-            value for value in self.values
-            if value != 0
-        )
+
+        cached = self._nonzero_values
+
+        if cached is None:
+            if self._nonzero_sample_count == 0:
+                cached = ()
+            elif self._nonzero_sample_count == len(self.values):
+                cached = self.values
+            else:
+                cached = tuple(
+                    value for value in self.values
+                    if value != 0
+                )
+            object.__setattr__(
+                self, "_nonzero_values", cached
+            )
+
+        return cached
 
     @property
     def nonzero_minimum(self):
-        return min(self.nonzero_values, default=None)
+        return self._nonzero_minimum
 
     @property
     def nonzero_maximum(self):
-        return max(self.nonzero_values, default=None)
+        return self._nonzero_maximum
 
     @property
     def nonzero_average(self):
 
-        values = self.nonzero_values
-
-        if not values:
+        if self._nonzero_sample_count == 0:
             return None
 
-        return sum(values) / len(values)
+        return self._raw_total / self._nonzero_sample_count
 
 
 @dataclass(frozen=True)

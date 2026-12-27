@@ -94,9 +94,8 @@ def decode_series(
                 "Invalid uint16 sample length"
             )
 
-        values = tuple(
-            value[0]
-            for value in struct.iter_unpack(">H", raw)
+        values = struct.unpack(
+            f">{len(raw) // 2}H", raw
         )
 
     else:
