@@ -4,7 +4,7 @@ enum {
     INK = 0x0842,
     WHITE = 0xf7df,
     MINT = 0x3fd6,
-    DIM = 0x21a8,
+    DIM = 0x4350,
     GRAY = 0x9d38,
     AMBER = 0xfd67
 };

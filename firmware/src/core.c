@@ -1,12 +1,12 @@
 #include "pulse.h"
 
 #define DAY_MS 86400000u
-#define IDLE_MS 15000u
 
 bool op_init(OpState *s, uint32_t tick_ms, uint32_t seconds) {
     if (!s || seconds >= 86400u)
         return false;
     *s = (OpState){.previous_ms = tick_ms,
+                   .idle_timeout_ms = OP_IDLE_TIMEOUT_DEFAULT_MS,
                    .wall_ms = seconds * 1000u,
                    .dirty_bands = OP_BAND_FULL,
                    .awake = true,
@@ -14,7 +14,17 @@ bool op_init(OpState *s, uint32_t tick_ms, uint32_t seconds) {
     return true;
 }
 
+bool op_set_idle_timeout(OpState *s, uint32_t timeout_ms) {
+    if (!s)
+        return false;
+    s->idle_timeout_ms = timeout_ms;
+    s->idle_ms = 0;
+    return true;
+}
+
 static uint32_t advance(uint32_t value, uint32_t delta, uint32_t limit) {
+    if (value >= limit)
+        return limit;
     return delta >= limit - value ? limit : value + delta;
 }
 
@@ -37,8 +47,12 @@ void op_step(OpState *s, OpEvent event, uint32_t tick_ms) {
                 mark_dirty(s, OP_BAND_BAR | OP_BAND_FOOTER);
         }
     }
-    s->idle_ms = advance(s->idle_ms, delta, IDLE_MS);
-    if (event == OP_SLEEP || s->idle_ms >= IDLE_MS)
+    if (s->idle_timeout_ms != OP_IDLE_TIMEOUT_OFF) {
+        s->idle_ms = advance(s->idle_ms, delta, s->idle_timeout_ms);
+        if (s->idle_ms >= s->idle_timeout_ms)
+            s->awake = false;
+    }
+    if (event == OP_SLEEP)
         s->awake = false;
     if (event == OP_NEXT || event == OP_SELECT || event == OP_RESET) {
         if (s->awake) {
