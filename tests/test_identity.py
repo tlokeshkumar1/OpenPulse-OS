@@ -16,11 +16,20 @@ from openpulse.transport.apricot import ApricotTransport
 
 class SimulatedBLE:
 
-    def __init__(self, wrong_service=False):
+    def __init__(
+        self,
+        wrong_service=False,
+        pair_error=None,
+        pair_result=None
+    ):
 
         self.is_connected = False
         self.callbacks = {}
         self.writes = []
+        self.pair_calls = 0
+        self.paired = False
+        self.pair_error = pair_error
+        self.pair_result = pair_result
 
         service = (
             "00001800-0000-1000-8000-00805f9b34fb"
@@ -46,6 +55,18 @@ class SimulatedBLE:
 
     async def connect(self):
         self.is_connected = True
+
+    async def pair(self):
+        self.pair_calls += 1
+
+        if self.pair_error is not None:
+            raise self.pair_error
+
+        if self.pair_result is False:
+            return False
+
+        self.paired = True
+        return self.pair_result
 
     async def disconnect(self):
         self.is_connected = False
@@ -83,12 +104,13 @@ class SimulatedBLE:
 
 class IdentityTests(unittest.IsolatedAsyncioTestCase):
 
-    def setup_transport(self):
+    def setup_transport(self, **kwargs):
 
         address = "AA:BB:CC:00:00:01"
 
         transport = ApricotTransport(
-            address=address
+            address=address,
+            **kwargs
         )
 
         device = SimpleNamespace(
@@ -118,6 +140,8 @@ class IdentityTests(unittest.IsolatedAsyncioTestCase):
             await transport.connect()
 
             self.assertTrue(transport.connected)
+            self.assertEqual(watch.pair_calls, 1)
+            self.assertTrue(watch.paired)
 
             self.assertEqual(
                 set(watch.callbacks),
@@ -129,6 +153,129 @@ class IdentityTests(unittest.IsolatedAsyncioTestCase):
             await transport.disconnect()
 
         self.assertFalse(transport.connected)
+
+    async def test_pairing_failure_rejected(self):
+
+        transport = self.setup_transport()
+        watch = SimulatedBLE(
+            pair_error=RuntimeError("Pairing rejected")
+        )
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            return_value=watch
+        ):
+
+            with self.assertRaises(ConnectionError):
+                await transport.connect()
+
+        self.assertEqual(watch.pair_calls, 1)
+        self.assertFalse(watch.is_connected)
+        self.assertEqual(watch.callbacks, {})
+        self.assertEqual(watch.writes, [])
+
+    async def test_pairing_false_result_rejected(self):
+
+        transport = self.setup_transport()
+        watch = SimulatedBLE(pair_result=False)
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            return_value=watch
+        ):
+
+            with self.assertRaises(ConnectionError):
+                await transport.connect()
+
+        self.assertEqual(watch.pair_calls, 1)
+        self.assertFalse(watch.is_connected)
+        self.assertEqual(watch.callbacks, {})
+
+    async def test_pairing_not_implemented_rejected(self):
+
+        transport = self.setup_transport()
+        watch = SimulatedBLE(
+            pair_error=NotImplementedError(
+                "CoreBluetooth manages pairing"
+            )
+        )
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            return_value=watch
+        ):
+
+            with self.assertRaisesRegex(
+                ConnectionError,
+                "require_pairing=False"
+            ):
+                await transport.connect()
+
+        self.assertEqual(watch.pair_calls, 1)
+        self.assertFalse(watch.is_connected)
+        self.assertEqual(watch.callbacks, {})
+
+    async def test_missing_pair_method_rejected(self):
+
+        transport = self.setup_transport()
+        watch = SimulatedBLE()
+        watch.pair = None
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            return_value=watch
+        ):
+
+            with self.assertRaises(ConnectionError):
+                await transport.connect()
+
+        self.assertFalse(watch.is_connected)
+        self.assertEqual(watch.callbacks, {})
+
+    async def test_pairing_opt_out_allows_connect(self):
+
+        transport = self.setup_transport(
+            require_pairing=False
+        )
+        watch = SimulatedBLE(
+            pair_error=NotImplementedError(
+                "CoreBluetooth manages pairing"
+            )
+        )
+
+        with patch(
+            "openpulse.transport.apricot.BleakClient",
+            return_value=watch
+        ), patch(
+            "openpulse.transport.apricot.asyncio.sleep",
+            new_callable=AsyncMock
+        ):
+
+            await transport.connect()
+
+            self.assertTrue(transport.connected)
+            self.assertEqual(watch.pair_calls, 0)
+
+            await transport.disconnect()
+
+    async def test_invalid_transport_options(self):
+
+        with self.assertRaises(ValueError):
+            ApricotTransport(address="")
+
+        with self.assertRaises(ValueError):
+            ApricotTransport(address="   ")
+
+        with self.assertRaises(ValueError):
+            ApricotTransport(address=123)
+
+        with self.assertRaises(ValueError):
+            ApricotTransport(
+                allow_unpinned_discovery="yes"
+            )
+
+        with self.assertRaises(ValueError):
+            ApricotTransport(require_pairing="no")
 
     async def test_wrong_service_rejected(self):
 

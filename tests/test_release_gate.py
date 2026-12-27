@@ -16,22 +16,56 @@ from openpulse.transport.fragmentation import (
 )
 
 from openpulse.constants import (
-    RX_UUID, TX_UUID, READY, COMPLETE
+    SERVICE_UUID, RX_UUID, TX_UUID, READY, COMPLETE
 )
 
-from openpulse.exceptions import DeviceNotFoundError
+from openpulse.exceptions import (
+    ConnectionError,
+    DeviceNotFoundError
+)
 from openpulse.protocol.commands import validate_request
+from openpulse.protocol.protobuf import (
+    message_field,
+    varint_field
+)
 
 
 ADDRESS = "AA:BB:CC:00:00:01"
 NAME = "ColorFit Pulse 2 Max_785B"
 
 
-def device(address, name):
+def device(address, name, service_uuids=None):
+
+    adv_fields = {"local_name": name}
+
+    if service_uuids is not None:
+        adv_fields["service_uuids"] = list(service_uuids)
 
     return (
         SimpleNamespace(address=address, name=name),
-        SimpleNamespace(local_name=name)
+        SimpleNamespace(**adv_fields)
+    )
+
+
+def device_info_payload(
+    firmware_version="1.3.3",
+    equipment_id="30006",
+    mac_address="02:00:00:00:00:01",
+    serial_number="10005"
+):
+
+    battery = varint_field(1, 14) + varint_field(2, 2)
+    info = (
+        message_field(1, firmware_version.encode("utf-8"))
+        + message_field(2, equipment_id.encode("utf-8"))
+        + message_field(3, mac_address.encode("utf-8"))
+        + message_field(4, serial_number.encode("utf-8"))
+        + message_field(5, battery)
+    )
+
+    return (
+        varint_field(1, 32)
+        + message_field(4, message_field(1, info))
     )
 
 
@@ -177,12 +211,28 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
 
+    async def test_unpinned_discovery_rejected_by_default(
+        self
+    ):
+
+        with patch(
+            "openpulse.transport.apricot.BleakScanner.discover",
+            new_callable=AsyncMock
+        ) as scanner:
+
+            with self.assertRaises(ValueError):
+                await ApricotTransport().discover()
+
+            scanner.assert_not_awaited()
+
     async def test_ambiguous_names(self):
 
         with self.assertRaises(DeviceNotFoundError):
 
             await self.discover(
-                ApricotTransport(),
+                ApricotTransport(
+                    allow_unpinned_discovery=True
+                ),
                 {
                     "target": device(ADDRESS, NAME),
                     "other": device(
@@ -194,7 +244,9 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
     async def test_unique_name(self):
 
         result = await self.discover(
-            ApricotTransport(),
+            ApricotTransport(
+                allow_unpinned_discovery=True
+            ),
             {
                 "target": device(ADDRESS, NAME),
                 "other": device(
@@ -204,6 +256,209 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(result.address, ADDRESS)
+
+    async def test_substring_spoof_rejected_when_unpinned(
+        self
+    ):
+
+        transport = ApricotTransport(
+            allow_unpinned_discovery=True
+        )
+
+        with self.assertRaises(DeviceNotFoundError):
+            await self.discover(
+                transport,
+                {
+                    "spoof": device(
+                        "DE:AD:BE:EF:00:01",
+                        "spoof-ColorFit Pulse 2 Max-test",
+                        service_uuids=[]
+                    )
+                }
+            )
+
+        result = await self.discover(
+            transport,
+            {
+                "spoof": device(
+                    "DE:AD:BE:EF:00:01",
+                    "spoof-ColorFit Pulse 2 Max-test",
+                    service_uuids=[]
+                ),
+                "real": device(
+                    ADDRESS,
+                    NAME,
+                    service_uuids=[SERVICE_UUID]
+                )
+            }
+        )
+
+        self.assertEqual(result.address, ADDRESS)
+
+    async def test_unpinned_discovery_checks_service_uuid(
+        self
+    ):
+
+        transport = ApricotTransport(
+            allow_unpinned_discovery=True
+        )
+
+        with self.assertRaises(DeviceNotFoundError):
+            await self.discover(
+                transport,
+                {
+                    "wrong_uuid": device(
+                        "DE:AD:BE:EF:00:01",
+                        NAME,
+                        service_uuids=[
+                            "00001800-0000-1000-8000-00805f9b34fb"
+                        ]
+                    )
+                }
+            )
+
+        result = await self.discover(
+            transport,
+            {
+                "wrong_uuid": device(
+                    "DE:AD:BE:EF:00:01",
+                    NAME,
+                    service_uuids=[
+                        "00001800-0000-1000-8000-00805f9b34fb"
+                    ]
+                ),
+                "valid": device(
+                    ADDRESS,
+                    NAME,
+                    service_uuids=[SERVICE_UUID.upper()]
+                )
+            }
+        )
+
+        self.assertEqual(result.address, ADDRESS)
+
+    async def test_spoofed_peripheral_rejected_end_to_end(
+        self
+    ):
+
+        spoof_address = "DE:AD:BE:EF:00:01"
+        spoof_devices = {
+            "spoof": device(
+                spoof_address,
+                "spoof-ColorFit Pulse 2 Max-test",
+                service_uuids=[]
+            )
+        }
+
+        unpaired_spoof = FullStackWatch()
+        unpaired_spoof.pair = None
+
+        with patch(
+            "openpulse.transport.apricot.BleakScanner.discover",
+            new_callable=AsyncMock,
+            return_value=spoof_devices
+        ), patch(
+            "openpulse.transport.apricot.BleakClient",
+            return_value=unpaired_spoof
+        ), patch(
+            "openpulse.transport.apricot.asyncio.sleep",
+            new_callable=AsyncMock
+        ):
+
+            with self.assertRaises(ValueError):
+                async with OpenPulseClient() as client:
+                    await client.get_device_info()
+
+            with self.assertRaises(DeviceNotFoundError):
+                async with OpenPulseClient(
+                    allow_unpinned_discovery=True
+                ) as client:
+                    await client.get_device_info()
+
+            with self.assertRaises(ConnectionError):
+                async with OpenPulseClient(
+                    address=spoof_address
+                ) as client:
+                    await client.get_device_info()
+
+        self.assertFalse(unpaired_spoof.is_connected)
+        self.assertEqual(unpaired_spoof.writes, [])
+
+    async def test_identity_pinning_matches_and_rejects(
+        self
+    ):
+
+        class IdentityTransport:
+
+            def __init__(self, payload):
+                self.connected = False
+                self.connection_generation = 0
+                self.payload = payload
+
+            async def connect(self):
+                self.connected = True
+                self.connection_generation += 1
+
+            async def disconnect(self):
+                self.connected = False
+                self.connection_generation += 1
+
+            async def request(self, payload):
+                return self.payload
+
+        payload = device_info_payload(
+            mac_address="02:00:00:00:00:01",
+            serial_number="SN-10005"
+        )
+
+        matching = IdentityTransport(payload)
+
+        async with OpenPulseClient(
+            transport=matching,
+            expected_serial_number="SN-10005",
+            expected_mac_address="02:00:00:00:00:01".lower()
+        ) as client:
+            self.assertTrue(client.connected)
+
+        self.assertFalse(matching.connected)
+
+        wrong_serial = IdentityTransport(payload)
+
+        with self.assertRaisesRegex(
+            ConnectionError, "serial number"
+        ):
+            async with OpenPulseClient(
+                transport=wrong_serial,
+                expected_serial_number="SN-EXPECTED"
+            ):
+                pass
+
+        self.assertFalse(wrong_serial.connected)
+
+        wrong_mac = IdentityTransport(payload)
+
+        with self.assertRaisesRegex(
+            ConnectionError, "MAC address"
+        ):
+            async with OpenPulseClient(
+                transport=wrong_mac,
+                expected_mac_address="AA:BB:CC:DD:EE:FF"
+            ):
+                pass
+
+        self.assertFalse(wrong_mac.connected)
+
+        with self.assertRaises(ValueError):
+            OpenPulseClient(
+                transport=matching,
+                expected_serial_number=""
+            )
+
+        with self.assertRaises(ValueError):
+            OpenPulseClient(
+                transport=matching,
+                expected_mac_address="   "
+            )
 
     async def test_full_stack_all_categories(self):
 

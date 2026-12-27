@@ -16,6 +16,7 @@ from openpulse.protocol.identifiers import (
 from openpulse.decoders import decode_response
 
 from openpulse.exceptions import (
+    ConnectionError,
     ProtocolError,
     IdentifierMismatchError
 )
@@ -23,12 +24,56 @@ from openpulse.exceptions import (
 
 class OpenPulseClient:
 
-    def __init__(self, address=None, *, transport=None):
+    def __init__(
+        self,
+        address=None,
+        *,
+        transport=None,
+        allow_unpinned_discovery=False,
+        require_pairing=True,
+        expected_serial_number=None,
+        expected_mac_address=None
+    ):
+
+        if expected_serial_number is not None:
+            if (
+                not isinstance(expected_serial_number, str)
+                or not expected_serial_number.strip()
+            ):
+                raise ValueError(
+                    "Invalid expected serial number"
+                )
+            expected_serial_number = (
+                expected_serial_number.strip()
+            )
+
+        if expected_mac_address is not None:
+            if (
+                not isinstance(expected_mac_address, str)
+                or not expected_mac_address.strip()
+            ):
+                raise ValueError(
+                    "Invalid expected MAC address"
+                )
+            expected_mac_address = (
+                expected_mac_address.strip()
+            )
 
         self._transport = (
             transport if transport is not None
-            else ApricotTransport(address=address)
+            else ApricotTransport(
+                address=address,
+                allow_unpinned_discovery=(
+                    allow_unpinned_discovery
+                ),
+                require_pairing=require_pairing
+            )
         )
+
+        self._expected_serial_number = (
+            expected_serial_number
+        )
+        self._expected_mac_address = expected_mac_address
 
         self._lock = asyncio.Lock()
         self._identifiers = ()
@@ -58,6 +103,42 @@ class OpenPulseClient:
 
         await self.disconnect()
 
+    async def _verify_device_identity(self):
+
+        info = await self._execute(Command.DEVICE_INFO)
+
+        mismatch = None
+
+        if (
+            self._expected_serial_number is not None
+            and info.serial_number
+            != self._expected_serial_number
+        ):
+            mismatch = (
+                "Connected device serial number does not "
+                "match expected identity"
+            )
+
+        elif (
+            self._expected_mac_address is not None
+            and info.mac_address.lower()
+            != self._expected_mac_address.lower()
+        ):
+            mismatch = (
+                "Connected device MAC address does not "
+                "match expected identity"
+            )
+
+        if mismatch is not None:
+            self._invalidate_identifiers()
+
+            try:
+                await self._transport.disconnect()
+            except Exception:
+                pass
+
+            raise ConnectionError(mismatch)
+
     async def connect(self):
 
         async with self._lock:
@@ -65,6 +146,12 @@ class OpenPulseClient:
             self._invalidate_identifiers()
 
             await self._transport.connect()
+
+            if (
+                self._expected_serial_number is not None
+                or self._expected_mac_address is not None
+            ):
+                await self._verify_device_identity()
 
         return self
 
