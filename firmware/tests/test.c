@@ -88,7 +88,7 @@ static void presentation(void) {
     Probe p = {0};
     OpDisplay display = {&p, row, power};
     assert(op_init(&s, 0, 36582));
-    assert(op_present(&s, &display) && p.rows == 284 && !s.dirty);
+    assert(op_present(&s, &display) && p.rows == 284 && !s.dirty && p.hash == 0xb97d00f4u);
     uint32_t first = p.hash;
     op_step(&s, OP_TICK, 999);
     assert(op_present(&s, &display) && p.calls == 1);
@@ -98,6 +98,26 @@ static void presentation(void) {
     assert(op_present(&s, &display) && !p.powered && !p.rows);
     op_step(&s, OP_TICK, 5010);
     assert(op_present(&s, &display) && p.calls == 3);
+
+    /* Golden frame hashes for timer status labels, action bar hints, and wake feedback. */
+    assert(op_init(&s, 0, 36582));
+    op_step(&s, OP_NEXT, 0);
+    assert(op_present(&s, &display) && p.rows == 284 && p.hash == 0x8027df15u);
+    op_step(&s, OP_SELECT, 0);
+    op_step(&s, OP_TICK, 83000);
+    op_step(&s, OP_SELECT, 83500); /* wake only -> wake hint active */
+    assert(op_present(&s, &display) && p.rows == 284 && p.hash == 0x4efdf112u);
+    op_step(&s, OP_TICK, 83500u + OP_WAKE_HINT_MS); /* wake hint expires -> RUNNING + PAUSE */
+    assert(op_present(&s, &display) && p.rows == 284 && p.hash == 0x08df00f3u);
+    op_step(&s, OP_SELECT, 83600u + OP_WAKE_HINT_MS); /* pause -> PAUSED + RESUME/RESET */
+    assert(op_present(&s, &display) && p.rows == 284 && p.hash == 0xed23a264u);
+    op_step(&s, OP_SELECT, 83700u + OP_WAKE_HINT_MS);
+    op_step(&s, OP_TICK, 83700u + OP_WAKE_HINT_MS + 6000000u);
+    op_step(&s, OP_SELECT, 83700u + OP_WAKE_HINT_MS + 6000001u); /* wake only at OP_TIMER_MAX */
+    assert(!s.running && s.timer_ms == OP_TIMER_MAX);
+    assert(op_present(&s, &display) && p.rows == 284 && p.hash == 0x7ef7bee2u);
+    op_step(&s, OP_TICK, 83700u + OP_WAKE_HINT_MS + 6000001u + OP_WAKE_HINT_MS); /* LIMIT + RESET */
+    assert(op_present(&s, &display) && p.rows == 284 && p.hash == 0xc2b05562u);
 }
 
 static void retry(void) {
