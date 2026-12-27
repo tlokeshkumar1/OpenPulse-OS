@@ -100,21 +100,68 @@ static void compose(Row *r, const OpState *s) {
     bar(r, 122, 259, 12, 4, clock ? DIM : accent);
 }
 
+static bool fail_present(OpState *s) {
+    s->dirty = true;
+    s->dirty_bands = OP_BAND_FULL;
+    s->power_known = false;
+    return false;
+}
+
+static bool write_range(Row *row, const OpState *s, const OpDisplay *d, int y_start, int y_end) {
+    for (row->y = y_start; row->y <= y_end; ++row->y) {
+        compose(row, s);
+        if (!d->write_row(d->context, (uint16_t)row->y, row->pixels, OP_WIDTH))
+            return false;
+    }
+    return true;
+}
+
 bool op_present(OpState *s, const OpDisplay *d) {
     if (!s || !d || !d->power || !d->write_row)
         return false;
     if (!s->dirty)
         return true;
     if (!d->power(d->context, s->awake))
-        return false;
+        return fail_present(s);
     if (s->awake) {
         Row row;
-        for (row.y = 0; row.y < OP_HEIGHT; ++row.y) {
-            compose(&row, s);
-            if (!d->write_row(d->context, (uint16_t)row.y, row.pixels, OP_WIDTH))
-                return false;
+        if (!write_range(&row, s, d, 0, OP_HEIGHT - 1))
+            return fail_present(s);
+    }
+    s->dirty = false;
+    s->dirty_bands = 0;
+    s->power_known = true;
+    s->presented_awake = s->awake;
+    return true;
+}
+
+bool op_present_partial(OpState *s, const OpDisplay *d) {
+    if (!s || !d || !d->power || !d->write_row)
+        return false;
+    if (!s->dirty)
+        return true;
+    if (!s->power_known || s->presented_awake != s->awake) {
+        if (!d->power(d->context, s->awake))
+            return fail_present(s);
+    }
+    if (s->awake) {
+        Row row;
+        uint8_t bands = s->dirty_bands;
+        if ((bands & OP_BAND_FULL) || bands == 0) {
+            if (!write_range(&row, s, d, 0, OP_HEIGHT - 1))
+                return fail_present(s);
+        } else {
+            if ((bands & OP_BAND_MAIN) && !write_range(&row, s, d, 94, 170))
+                return fail_present(s);
+            if ((bands & OP_BAND_BAR) && !write_range(&row, s, d, 187, 200))
+                return fail_present(s);
+            if ((bands & OP_BAND_FOOTER) && !write_range(&row, s, d, 216, 237))
+                return fail_present(s);
         }
     }
     s->dirty = false;
+    s->dirty_bands = 0;
+    s->power_known = true;
+    s->presented_awake = s->awake;
     return true;
 }
