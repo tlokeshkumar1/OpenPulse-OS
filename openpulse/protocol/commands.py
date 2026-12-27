@@ -18,8 +18,7 @@ from openpulse.exceptions import (
 from openpulse.protocol.protobuf import (
     varint_field,
     message_field,
-    get_field,
-    parse_fields
+    parse_message
 )
 
 from openpulse.protocol.identifiers import (
@@ -43,30 +42,14 @@ def validate_command(command):
     return Command(command)
 
 
-def build_request(
-    command,
-    identifier: FitnessIdentifier | None = None
+def _encode_request_bytes(
+    command: Command,
+    verified: FitnessIdentifier | None = None
 ):
-
-    command = validate_command(command)
 
     payload = varint_field(1, int(command))
 
     if command == Command.FITNESS_RECORD:
-
-        if not isinstance(
-            identifier, FitnessIdentifier
-        ):
-            raise ProtocolError(
-                "Fitness identifier required"
-            )
-
-        verified = decode_identifier(identifier.raw)
-
-        if verified != identifier:
-            raise IdentifierMismatchError(
-                "Identifier metadata mismatch"
-            )
 
         try:
             FitnessType(verified.fitness_type)
@@ -92,51 +75,83 @@ def build_request(
 
         payload += message_field(9, fitness)
 
-    elif identifier is not None:
-
-        raise ProtocolError(
-            "Unexpected fitness identifier"
-        )
-
     if len(payload) > MAX_RESPONSE_BYTES:
         raise ProtocolError("Request too large")
 
     return payload
 
 
-def validate_request(payload: bytes):
+def build_request(
+    command,
+    identifier: FitnessIdentifier | None = None
+):
 
-    command = validate_command(
-        get_field(payload, 1, 0)
-    )
-
-    fields = parse_fields(payload)
+    command = validate_command(command)
 
     if command == Command.FITNESS_RECORD:
 
-        if len(fields) != 2:
+        if not isinstance(
+            identifier, FitnessIdentifier
+        ):
+            raise ProtocolError(
+                "Fitness identifier required"
+            )
+
+        verified = decode_identifier(identifier.raw)
+
+        if verified != identifier:
+            raise IdentifierMismatchError(
+                "Identifier metadata mismatch"
+            )
+
+        return _encode_request_bytes(
+            command, verified
+        )
+
+    if identifier is not None:
+
+        raise ProtocolError(
+            "Unexpected fitness identifier"
+        )
+
+    return _encode_request_bytes(command)
+
+
+def validate_request(payload: bytes):
+
+    parsed = parse_message(payload)
+
+    command = validate_command(
+        parsed.get(1, 0)
+    )
+
+    if command == Command.FITNESS_RECORD:
+
+        if len(parsed) != 2:
             raise ProtocolError(
                 "Unexpected request fields"
             )
 
-        fitness = get_field(payload, 9, 2)
+        fitness = parse_message(
+            parsed.get(9, 2)
+        )
 
-        if len(parse_fields(fitness)) != 1:
+        if len(fitness) != 1:
             raise ProtocolError(
                 "Unexpected fitness fields"
             )
 
         identifier = decode_identifier(
-            get_field(fitness, 1, 2)
+            fitness.get(1, 2)
         )
 
-        expected = build_request(
+        expected = _encode_request_bytes(
             command, identifier
         )
 
     else:
 
-        expected = build_request(command)
+        expected = _encode_request_bytes(command)
 
     if payload != expected:
         raise ProtocolError(
@@ -146,15 +161,27 @@ def validate_request(payload: bytes):
     return command
 
 
-def validate_response(payload, expected_command):
+def parse_and_validate_response(
+    payload, expected_command
+):
 
     expected = validate_command(expected_command)
 
-    actual = get_field(payload, 1, 0)
+    parsed = parse_message(payload)
+    actual = parsed.get(1, 0)
 
     if actual != int(expected):
         raise DecodeError(
             f"Expected command {expected}, got {actual}"
         )
+
+    return expected, parsed
+
+
+def validate_response(payload, expected_command):
+
+    expected, _ = parse_and_validate_response(
+        payload, expected_command
+    )
 
     return expected

@@ -5,15 +5,24 @@ from openpulse.models import (
     SemanticStatus
 )
 
-from .common import fitness_message, decode_series
+from .common import (
+    _fitness_message_parsed,
+    decode_series
+)
 
 
-def decode_heart_rate(
-    payload, expected_identifier=None
+def _decode_heart_rate_parsed(
+    payload,
+    expected_identifier=None,
+    parsed_payload=None
 ):
 
-    identifier, message = fitness_message(
-        payload, 6, 2, expected_identifier
+    identifier, message = _fitness_message_parsed(
+        payload,
+        6,
+        2,
+        expected_identifier,
+        parsed_payload=parsed_payload
     )
 
     return HeartRateData(
@@ -24,4 +33,13 @@ def decode_heart_rate(
             unit="bpm",
             semantic_status=SemanticStatus.CANDIDATE
         )
+    )
+
+
+def decode_heart_rate(
+    payload, expected_identifier=None
+):
+
+    return _decode_heart_rate_parsed(
+        payload, expected_identifier
     )

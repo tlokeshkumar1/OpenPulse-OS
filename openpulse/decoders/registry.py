@@ -8,22 +8,46 @@ from openpulse.exceptions import (
 )
 
 from openpulse.protocol.commands import (
-    validate_response
+    parse_and_validate_response
 )
 
 from openpulse.protocol.identifiers import (
-    decode_identifier_list,
+    _decode_identifier_list_parsed,
     FitnessIdentifier
 )
 
-from .device import decode_device_info
-from .battery import decode_battery
-from .activity import decode_daily_activity
-from .heart_rate import decode_heart_rate
-from .blood_oxygen import decode_blood_oxygen
-from .stress import decode_stress
-from .standing import decode_standing
-from .activity_duration import decode_activity_duration
+from .device import (
+    decode_device_info,
+    _decode_device_info_parsed
+)
+from .battery import (
+    decode_battery,
+    _decode_battery_parsed
+)
+from .activity import (
+    decode_daily_activity,
+    _decode_daily_activity_parsed
+)
+from .heart_rate import (
+    decode_heart_rate,
+    _decode_heart_rate_parsed
+)
+from .blood_oxygen import (
+    decode_blood_oxygen,
+    _decode_blood_oxygen_parsed
+)
+from .stress import (
+    decode_stress,
+    _decode_stress_parsed
+)
+from .standing import (
+    decode_standing,
+    _decode_standing_parsed
+)
+from .activity_duration import (
+    decode_activity_duration,
+    _decode_activity_duration_parsed
+)
 
 
 FITNESS_DECODERS = MappingProxyType({
@@ -35,12 +59,26 @@ FITNESS_DECODERS = MappingProxyType({
     12: decode_activity_duration
 })
 
+_PARSED_FITNESS_DECODERS = MappingProxyType({
+    0: _decode_daily_activity_parsed,
+    2: _decode_heart_rate_parsed,
+    5: _decode_blood_oxygen_parsed,
+    7: _decode_stress_parsed,
+    11: _decode_standing_parsed,
+    12: _decode_activity_duration_parsed
+})
 
-def decode_fitness_record(
-    payload, expected_identifier
+
+def _decode_fitness_record_parsed(
+    payload,
+    expected_identifier,
+    parsed_payload=None
 ):
 
-    validate_response(payload, 113)
+    if parsed_payload is None:
+        _, parsed_payload = parse_and_validate_response(
+            payload, 113
+        )
 
     if not isinstance(
         expected_identifier, FitnessIdentifier
@@ -49,7 +87,7 @@ def decode_fitness_record(
             "Expected fitness identifier required"
         )
 
-    decoder = FITNESS_DECODERS.get(
+    decoder = _PARSED_FITNESS_DECODERS.get(
         expected_identifier.fitness_type
     )
 
@@ -58,7 +96,20 @@ def decode_fitness_record(
             expected_identifier.fitness_type
         )
 
-    return decoder(payload, expected_identifier)
+    return decoder(
+        payload,
+        expected_identifier,
+        parsed_payload=parsed_payload
+    )
+
+
+def decode_fitness_record(
+    payload, expected_identifier
+):
+
+    return _decode_fitness_record_parsed(
+        payload, expected_identifier
+    )
 
 
 def decode_response(
@@ -67,13 +118,17 @@ def decode_response(
     expected_identifier=None
 ):
 
-    command = validate_response(
-        payload, expected_command
+    command, parsed_payload = (
+        parse_and_validate_response(
+            payload, expected_command
+        )
     )
 
     if command == 113:
-        return decode_fitness_record(
-            payload, expected_identifier
+        return _decode_fitness_record_parsed(
+            payload,
+            expected_identifier,
+            parsed_payload=parsed_payload
         )
 
     if expected_identifier is not None:
@@ -82,12 +137,18 @@ def decode_response(
         )
 
     if command == 32:
-        return decode_device_info(payload)
+        return _decode_device_info_parsed(
+            payload, parsed_payload=parsed_payload
+        )
 
     if command == 33:
-        return decode_battery(payload)
+        return _decode_battery_parsed(
+            payload, parsed_payload=parsed_payload
+        )
 
     if command == 112:
-        return decode_identifier_list(payload)
+        return _decode_identifier_list_parsed(
+            parsed_payload
+        )
 
     raise ProtocolError("Unsupported response")

@@ -4,10 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from openpulse.protocol.protobuf import (
-    get_field,
+    ParsedMessage,
     message_field,
-    parse_fields,
-    repeated_fields,
+    parse_message,
     varint_field
 )
 
@@ -48,53 +47,31 @@ def encode_identifier(
 
 def decode_identifier(raw: bytes):
 
-    fields = parse_fields(raw)
+    parsed = parse_message(raw)
 
-    if len(fields) != 2:
+    if len(parsed) != 2:
         raise DecodeError(
             "Unexpected identifier fields"
         )
 
-    if (
-        fields[0].number != 1
-        or fields[0].wire_type != 2
-        or fields[1].number != 2
-        or fields[1].wire_type != 0
-    ):
-        raise DecodeError(
-            "Unexpected identifier field structure"
-        )
+    time_bytes = parsed.get(1, 2)
+    fitness_type = parsed.get(2, 0)
+    time_message = parse_message(time_bytes)
 
-    time_message = fields[0].value
-    fitness_type = fields[1].value
-
-    time_fields = parse_fields(time_message)
-
-    if len(time_fields) != 6:
+    if len(time_message) != 6:
         raise DecodeError(
             "Unexpected fitness timestamp fields"
         )
 
-    for expected_number, field in enumerate(
-        time_fields, start=1
-    ):
-        if (
-            field.number != expected_number
-            or field.wire_type != 0
-        ):
-            raise DecodeError(
-                "Unexpected fitness timestamp field structure"
-            )
-
     try:
 
         timestamp = datetime(
-            time_fields[0].value,
-            time_fields[1].value,
-            time_fields[2].value,
-            time_fields[3].value,
-            time_fields[4].value,
-            time_fields[5].value
+            time_message.get(1, 0),
+            time_message.get(2, 0),
+            time_message.get(3, 0),
+            time_message.get(4, 0),
+            time_message.get(5, 0),
+            time_message.get(6, 0)
         )
 
     except (ValueError, OverflowError) as exc:
@@ -118,23 +95,29 @@ def decode_identifier(raw: bytes):
     )
 
 
+def _decode_identifier_list_parsed(
+    parsed: ParsedMessage
+):
+
+    fitness = parse_message(parsed.get(9, 2))
+    identifiers = parse_message(fitness.get(2, 2))
+
+    return [
+        decode_identifier(raw)
+        for raw in identifiers.repeated(1, 2)
+    ]
+
+
 def decode_identifier_list(payload: bytes):
 
-    if get_field(payload, 1, 0) != 112:
+    parsed = parse_message(payload)
+
+    if parsed.get(1, 0) != 112:
         raise DecodeError(
             "Expected command 112 response"
         )
 
-    fitness = get_field(payload, 9, 2)
-
-    identifiers = get_field(fitness, 2, 2)
-
-    return [
-        decode_identifier(raw)
-        for raw in repeated_fields(
-            identifiers, 1, 2
-        )
-    ]
+    return _decode_identifier_list_parsed(parsed)
 
 
 def unique_identifiers(records):
