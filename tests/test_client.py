@@ -377,6 +377,94 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             <= {32, 33, 112, 113}
         )
 
+    async def test_six_category_sync_reuses_identifier_cache(
+        self
+    ):
+
+        await self.client.get_daily_activity()
+        await self.client.get_heart_rate()
+        await self.client.get_blood_oxygen()
+        await self.client.get_stress()
+        await self.client.get_effective_standing()
+        await self.client.get_activity_duration()
+
+        self.assertEqual(
+            self.transport.requests,
+            [112, 113, 113, 113, 113, 113, 113]
+        )
+
+    async def test_explicit_identifiers_then_getters_reuse_cache(
+        self
+    ):
+
+        records = (
+            await self.client.get_fitness_identifiers()
+        )
+        self.assertEqual(len(records), 14)
+
+        await self.client.get_daily_activity()
+        await self.client.get_heart_rate()
+        await self.client.get_blood_oxygen()
+        await self.client.get_stress()
+        await self.client.get_effective_standing()
+        await self.client.get_activity_duration()
+
+        self.assertEqual(
+            self.transport.requests,
+            [112, 113, 113, 113, 113, 113, 113]
+        )
+
+    async def test_getter_refresh_forces_command_112(self):
+
+        await self.client.get_daily_activity()
+        await self.client.get_heart_rate(refresh=True)
+        await self.client.get_blood_oxygen()
+
+        self.assertEqual(
+            self.transport.requests,
+            [112, 113, 112, 113, 113]
+        )
+
+    async def test_empty_identifiers_cached_until_refresh(
+        self
+    ):
+
+        self.transport.empty_identifiers = True
+
+        self.assertIsNone(
+            await self.client.get_daily_activity()
+        )
+        self.assertIsNone(
+            await self.client.get_heart_rate()
+        )
+        self.assertEqual(
+            self.transport.requests, [112]
+        )
+
+        self.transport.empty_identifiers = False
+
+        activity = await self.client.get_daily_activity(
+            refresh=True
+        )
+        self.assertEqual(activity.total_steps, 11)
+        self.assertEqual(
+            self.transport.requests, [112, 112, 113]
+        )
+
+    async def test_reconnect_invalidates_identifier_cache(
+        self
+    ):
+
+        await self.client.get_daily_activity()
+        await self.client.disconnect()
+        await self.client.connect()
+        await self.client.get_heart_rate()
+
+        self.assertEqual(
+            self.transport.requests,
+            [112, 113, 112, 113]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

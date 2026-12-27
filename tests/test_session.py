@@ -147,6 +147,79 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(client._identifier_generation)
         transport.request.assert_not_awaited()
 
+    async def test_direct_identifiers_assignment_syncs_index(
+        self
+    ):
+
+        from tests.test_client import capture
+
+        client, transport, identifier = (
+            self.setup_client()
+        )
+
+        transport.request.return_value = capture(
+            "apricot_activity_report.json"
+        )
+
+        result = await client.get_fitness_record(
+            identifier
+        )
+        self.assertEqual(result.identifier, identifier)
+        self.assertEqual(transport.request.await_count, 1)
+
+        other = decode_identifier(
+            bytes.fromhex(
+                "0a0d08ea0f100c180d2000280030011000"
+            )
+        )
+
+        with self.assertRaises(IdentifierMismatchError):
+            await client.get_fitness_record(other)
+
+        client._identifiers = ()
+
+        with self.assertRaises(IdentifierMismatchError):
+            await client.get_fitness_record(identifier)
+
+    async def test_generation_increment_refreshes_getter_cache(
+        self
+    ):
+
+        from tests.test_client import FixtureTransport
+
+        class GenerationFixtureTransport(FixtureTransport):
+
+            def __init__(self):
+                super().__init__()
+                self.connection_generation = 1
+
+            async def connect(self):
+                await super().connect()
+                self.connection_generation += 1
+
+            async def disconnect(self):
+                await super().disconnect()
+                self.connection_generation += 1
+
+        transport = GenerationFixtureTransport()
+        client = OpenPulseClient(transport=transport)
+        await client.connect()
+
+        await client.get_daily_activity()
+        await client.get_heart_rate()
+        self.assertEqual(
+            transport.requests, [112, 113, 113]
+        )
+
+        transport.connection_generation += 1
+
+        await client.get_blood_oxygen()
+        self.assertEqual(
+            transport.requests, [112, 113, 113, 112, 113]
+        )
+
+        await client.disconnect()
+
 
 if __name__ == "__main__":
     unittest.main()
