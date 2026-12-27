@@ -1,4 +1,6 @@
-# Portable watch runtime
+# Original clock and stopwatch milestone
+
+For the current runtime see the [JARVIS simulator guide](../docs/JARVIS.md) and [architecture notes](../docs/ARCHITECTURE.md). This page covers the original two-screen regression harness.
 
 The Linux harness supplies synthetic time and input to a C11 UI. It does not emulate a particular processor, bootloader, display controller or Bluetooth radio. There are no device access or firmware deployment targets.
 

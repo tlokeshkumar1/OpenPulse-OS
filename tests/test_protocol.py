@@ -339,6 +339,150 @@ class ProtocolTests(unittest.TestCase):
                 request + varint_field(2, 1)
             )
 
+    def test_extra_identifier_field_rejected(self):
+
+        base = decode_identifier(IDENTIFIER)
+        smuggled_id = IDENTIFIER + message_field(
+            99, b"SMUGGLED_MARKER"
+        )
+        altered = FitnessIdentifier(
+            base.fitness_type,
+            base.timestamp,
+            smuggled_id
+        )
+        payload = (
+            varint_field(1, 113)
+            + message_field(
+                9, message_field(1, smuggled_id)
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            decode_identifier(smuggled_id)
+
+        with self.assertRaises(DecodeError):
+            build_request(113, altered)
+
+        with self.assertRaises(ProtocolError):
+            validate_request(payload)
+
+    def test_extra_time_message_field_rejected(self):
+
+        base = decode_identifier(IDENTIFIER)
+        time_message = get_field(IDENTIFIER, 1, 2)
+        smuggled_time = time_message + varint_field(7, 1)
+        smuggled_id = (
+            message_field(1, smuggled_time)
+            + varint_field(2, base.fitness_type)
+        )
+        altered = FitnessIdentifier(
+            base.fitness_type,
+            base.timestamp,
+            smuggled_id
+        )
+        payload = (
+            varint_field(1, 113)
+            + message_field(
+                9, message_field(1, smuggled_id)
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            decode_identifier(smuggled_id)
+
+        with self.assertRaises(DecodeError):
+            build_request(113, altered)
+
+        with self.assertRaises(ProtocolError):
+            validate_request(payload)
+
+    def test_non_canonical_identifier_ordering_rejected(self):
+
+        base = decode_identifier(IDENTIFIER)
+        time_message = get_field(IDENTIFIER, 1, 2)
+        reordered_id = (
+            varint_field(2, base.fitness_type)
+            + message_field(1, time_message)
+        )
+        altered = FitnessIdentifier(
+            base.fitness_type,
+            base.timestamp,
+            reordered_id
+        )
+        payload = (
+            varint_field(1, 113)
+            + message_field(
+                9, message_field(1, reordered_id)
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            decode_identifier(reordered_id)
+
+        with self.assertRaises(DecodeError):
+            build_request(113, altered)
+
+        with self.assertRaises(ProtocolError):
+            validate_request(payload)
+
+    def test_non_canonical_time_field_ordering_rejected(self):
+
+        base = decode_identifier(IDENTIFIER)
+        reordered_time = (
+            varint_field(2, base.timestamp.month)
+            + varint_field(1, base.timestamp.year)
+            + varint_field(3, base.timestamp.day)
+            + varint_field(4, base.timestamp.hour)
+            + varint_field(5, base.timestamp.minute)
+            + varint_field(6, base.timestamp.second)
+        )
+        reordered_id = (
+            message_field(1, reordered_time)
+            + varint_field(2, base.fitness_type)
+        )
+        payload = (
+            varint_field(1, 113)
+            + message_field(
+                9, message_field(1, reordered_id)
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            decode_identifier(reordered_id)
+
+        with self.assertRaises(ProtocolError):
+            validate_request(payload)
+
+    def test_non_canonical_varint_in_identifier_rejected(self):
+
+        base = decode_identifier(IDENTIFIER)
+        time_message = get_field(IDENTIFIER, 1, 2)
+        # Overlong varint for fitness_type=0 (0x80 0x00 instead of 0x00)
+        non_canonical_id = (
+            message_field(1, time_message)
+            + b"\x10\x80\x00"
+        )
+        altered = FitnessIdentifier(
+            base.fitness_type,
+            base.timestamp,
+            non_canonical_id
+        )
+        payload = (
+            varint_field(1, 113)
+            + message_field(
+                9, message_field(1, non_canonical_id)
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            decode_identifier(non_canonical_id)
+
+        with self.assertRaises(DecodeError):
+            build_request(113, altered)
+
+        with self.assertRaises(ProtocolError):
+            validate_request(payload)
+
     def test_response_command_mismatch(self):
 
         with self.assertRaises(DecodeError):
