@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 FRAMES = {
-    "clock": "20ed9c489fe3da7bfad9efff1792a93ed4d28284afdea529962156611f2bfbfc",
-    "timer": "3d90aad3a1b3f190667c02befc8a67bac0c468c8f86dd2191d3cbf02527c73c3",
+    "clock": "ec97c5a09c1c3ff5154d52b69e5f1635400304f2dd5e5b868af35595915d7b53",
+    "timer": "e052a2d9706ff7555a526dc57e636b9bb31b13e4fd3c41b71765b1885d38d381",
 }
 
 
