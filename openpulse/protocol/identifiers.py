@@ -39,7 +39,7 @@ def decode_identifier(raw: bytes):
             get_field(time_message, 6, 0)
         )
 
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise DecodeError(
             "Invalid fitness timestamp"
         ) from exc

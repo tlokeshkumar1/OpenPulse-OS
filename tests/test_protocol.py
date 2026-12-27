@@ -28,6 +28,8 @@ from openpulse.protocol.identifiers import (
     FitnessIdentifier
 )
 
+from openpulse.decoders import decode_response
+
 from openpulse.protocol.commands import (
     build_request,
     validate_request,
@@ -211,6 +213,74 @@ class ProtocolTests(unittest.TestCase):
         )
 
         self.assertEqual(record.raw, IDENTIFIER)
+
+    def test_identifier_timestamp_overflow_raises_decode_error(self):
+
+        base = [2026, 12, 13, 0, 0, 0]
+
+        for overflow_value in (1 << 31, (1 << 64) - 1):
+            for index in range(len(base)):
+                fields = list(base)
+                fields[index] = overflow_value
+
+                time_msg = b"".join(
+                    varint_field(field_number, value)
+                    for field_number, value in enumerate(fields, start=1)
+                )
+                raw_id = (
+                    message_field(1, time_msg)
+                    + varint_field(2, 0)
+                )
+
+                with self.subTest(
+                    field=index + 1,
+                    value=overflow_value
+                ):
+                    with self.assertRaises(DecodeError):
+                        decode_identifier(raw_id)
+
+    def test_identifier_overflow_in_list_response_and_request(self):
+
+        time_msg = (
+            varint_field(1, 1 << 31)
+            + varint_field(2, 1)
+            + varint_field(3, 1)
+            + varint_field(4, 0)
+            + varint_field(5, 0)
+            + varint_field(6, 0)
+        )
+        raw_id = (
+            message_field(1, time_msg)
+            + varint_field(2, 0)
+        )
+
+        response_112 = (
+            varint_field(1, 112)
+            + message_field(
+                9,
+                message_field(
+                    2,
+                    message_field(1, raw_id)
+                )
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            decode_identifier_list(response_112)
+
+        with self.assertRaises(DecodeError):
+            decode_response(response_112, 112)
+
+        request_113 = (
+            varint_field(1, 113)
+            + message_field(
+                9,
+                message_field(1, raw_id)
+            )
+        )
+
+        with self.assertRaises(DecodeError):
+            validate_request(request_113)
 
     def test_identifier_metadata_mismatch(self):
 
