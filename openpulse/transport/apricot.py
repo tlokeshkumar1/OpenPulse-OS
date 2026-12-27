@@ -92,6 +92,20 @@ class ApricotTransport:
 
     async def discover(self):
 
+        if self.address:
+
+            device = await BleakScanner.find_device_by_address(
+                self.address,
+                timeout=SCAN_TIMEOUT
+            )
+
+            if device is None:
+                raise DeviceNotFoundError(
+                    "Compatible smartwatch not found"
+                )
+
+            return device
+
         devices = await BleakScanner.discover(
             timeout=SCAN_TIMEOUT,
             return_adv=True
@@ -103,15 +117,7 @@ class ApricotTransport:
 
             name = adv.local_name or device.name or ""
 
-            if self.address:
-
-                if (
-                    device.address.lower()
-                    == self.address.lower()
-                ):
-                    matches.append(device)
-
-            elif DEVICE_NAME.lower() in name.lower():
+            if DEVICE_NAME.lower() in name.lower():
 
                 matches.append(device)
 

@@ -16,7 +16,7 @@ from openpulse.transport.fragmentation import (
 )
 
 from openpulse.constants import (
-    RX_UUID, TX_UUID, READY, COMPLETE
+    RX_UUID, TX_UUID, READY, COMPLETE, SCAN_TIMEOUT
 )
 
 from openpulse.exceptions import DeviceNotFoundError
@@ -135,16 +135,36 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
 
             return await transport.discover()
 
+    async def discover_by_address(
+        self, transport, found_device
+    ):
+
+        with patch(
+            "openpulse.transport.apricot.BleakScanner.find_device_by_address",
+            new_callable=AsyncMock
+        ) as finder, patch(
+            "openpulse.transport.apricot.BleakScanner.discover",
+            new_callable=AsyncMock
+        ) as scanner:
+
+            finder.return_value = found_device
+
+            try:
+                return await transport.discover()
+            finally:
+                finder.assert_awaited_once_with(
+                    transport.address,
+                    timeout=SCAN_TIMEOUT
+                )
+                scanner.assert_not_called()
+
     async def test_exact_address_selection(self):
 
         transport = ApricotTransport(address=ADDRESS)
 
-        result = await self.discover(
+        result = await self.discover_by_address(
             transport,
-            {
-                "target": device(ADDRESS, NAME),
-                "other": device("AA:BB:CC:DD:EE:FF", NAME)
-            }
+            device(ADDRESS, NAME)[0]
         )
 
         self.assertEqual(result.address, ADDRESS)
@@ -155,9 +175,9 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
             address=ADDRESS.lower()
         )
 
-        result = await self.discover(
+        result = await self.discover_by_address(
             transport,
-            {"target": device(ADDRESS, NAME)}
+            device(ADDRESS, NAME)[0]
         )
 
         self.assertEqual(result.address, ADDRESS)
@@ -168,13 +188,9 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(DeviceNotFoundError):
 
-            await self.discover(
+            await self.discover_by_address(
                 transport,
-                {
-                    "other": device(
-                        "AA:BB:CC:DD:EE:FF", NAME
-                    )
-                }
+                None
             )
 
     async def test_ambiguous_names(self):
@@ -215,9 +231,9 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with patch(
-            "openpulse.transport.apricot.BleakScanner.discover",
+            "openpulse.transport.apricot.BleakScanner.find_device_by_address",
             new_callable=AsyncMock
-        ) as scanner, patch(
+        ) as finder, patch(
             "openpulse.transport.apricot.BleakClient",
             return_value=watch
         ), patch(
@@ -225,9 +241,7 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock
         ):
 
-            scanner.return_value = {
-                "target": device(ADDRESS, NAME)
-            }
+            finder.return_value = device(ADDRESS, NAME)[0]
 
             async with OpenPulseClient(
                 transport=transport
@@ -316,6 +330,65 @@ class ReleaseGateTests(unittest.IsolatedAsyncioTestCase):
         await transport.disconnect()
 
         self.assertIsNone(transport._client)
+
+    async def test_targeted_connect_and_reconnect_use_find_device_by_address(
+        self
+    ):
+
+        transport = ApricotTransport(
+            address=ADDRESS,
+            response_timeout=0.05
+        )
+        client = OpenPulseClient(transport=transport)
+
+        watches = [SimulatedBLE(), SimulatedBLE()]
+        target_device = device(ADDRESS, NAME)[0]
+
+        with patch(
+            "openpulse.transport.apricot.BleakScanner.find_device_by_address",
+            new_callable=AsyncMock,
+            return_value=target_device
+        ) as finder, patch(
+            "openpulse.transport.apricot.BleakScanner.discover",
+            new_callable=AsyncMock
+        ) as scanner, patch(
+            "openpulse.transport.apricot.BleakClient",
+            side_effect=watches
+        ), patch(
+            "openpulse.transport.apricot.asyncio.sleep",
+            new_callable=AsyncMock
+        ):
+
+            # Initial targeted connect.
+            await client.connect()
+            self.assertTrue(client.connected)
+
+            # Force a failed transaction so OpenPulseClient disconnects.
+            watches[0].write_gatt_char = AsyncMock(
+                side_effect=RuntimeError("link drop")
+            )
+            with self.assertRaises(RuntimeError):
+                await client.get_device_info()
+
+            self.assertFalse(client.connected)
+
+            # Post-fault targeted reconnect.
+            await client.connect()
+            self.assertTrue(client.connected)
+
+            await client.disconnect()
+
+        self.assertEqual(finder.await_count, 2)
+        for call in finder.await_args_list:
+            self.assertEqual(
+                call.args,
+                (ADDRESS,)
+            )
+            self.assertEqual(
+                call.kwargs,
+                {"timeout": SCAN_TIMEOUT}
+            )
+        scanner.assert_not_called()
 
 
 if __name__ == "__main__":
